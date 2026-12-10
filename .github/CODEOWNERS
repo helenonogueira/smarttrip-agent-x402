@@ -1,0 +1,8 @@
+# Default repository owner
+* @helenonogueira
+
+# Security-sensitive components
+/buyer/services/ @helenonogueira
+/infra/ @helenonogueira
+/.github/ @helenonogueira
+/AGENTS.md @helenonogueira
