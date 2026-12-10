@@ -1,0 +1,62 @@
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository-validation:
+    name: Repository Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pre-commit
+        run: python -m pip install pre-commit==4.2.0
+
+      - name: Validate pre-commit configuration
+        run: python -m pre_commit validate-config
+
+      - name: Run pre-commit checks
+        run: python -m pre_commit run --all-files
+
+      - name: Validate required project files
+        shell: bash
+        run: |
+          test -f README.md
+          test -f AGENTS.md
+          test -f .env.example
+          test -f .gitignore
+          test -f .gitattributes
+          test -f docs/architecture.md
+          test -f docs/security.md
+          test -f .github/dependabot.yml
+
+      - name: Check for tracked environment files
+        shell: bash
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '\.example$'; then
+            echo "Unexpected environment file tracked by Git."
+            exit 1
+          fi

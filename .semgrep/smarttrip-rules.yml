@@ -1,0 +1,29 @@
+rules:
+  - id: smarttrip-no-private-key-python
+    languages:
+      - python
+    severity: ERROR
+    message: >
+      Private keys must not be loaded from environment
+      variables. Use the authorized AWS KMS payment service.
+    pattern-either:
+      - pattern: os.getenv("PRIVATE_KEY", ...)
+      - pattern: os.environ.get("PRIVATE_KEY", ...)
+      - pattern: os.environ["PRIVATE_KEY"]
+      - pattern: os.getenv("BUYER_PRIVATE_KEY", ...)
+      - pattern: os.environ.get("BUYER_PRIVATE_KEY", ...)
+      - pattern: os.environ["BUYER_PRIVATE_KEY"]
+
+  - id: smarttrip-no-private-key-typescript
+    languages:
+      - javascript
+      - typescript
+    severity: ERROR
+    message: >
+      Private keys must not be loaded from environment
+      variables. Use the authorized AWS KMS payment service.
+    pattern-either:
+      - pattern: process.env.PRIVATE_KEY
+      - pattern: process.env["PRIVATE_KEY"]
+      - pattern: process.env.BUYER_PRIVATE_KEY
+      - pattern: process.env["BUYER_PRIVATE_KEY"]

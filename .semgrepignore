@@ -1,0 +1,24 @@
+# Version control
+.git/
+
+# Python environments and caches
+**/.venv/
+**/venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+
+# JavaScript dependencies and builds
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+
+# AWS CDK generated files
+**/cdk.out/
+**/.cdk.staging/
+
+# Temporary files
+**/tmp/
+**/temp/
