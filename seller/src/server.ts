@@ -1,20 +1,13 @@
-
 import { app } from "./app.js";
 import { env } from "./config/env.js";
 
-const server = app.listen(
-  env.SELLER_PORT,
-  env.SELLER_HOST,
-  () => {
-    console.info("SmartTrip Seller API started");
+const server = app.listen(env.SELLER_PORT, env.SELLER_HOST, () => {
+  console.info("SmartTrip Seller API started");
 
-    console.info(
-      `Server: http://${env.SELLER_HOST}:${env.SELLER_PORT}`,
-    );
+  console.info(`Server: http://${env.SELLER_HOST}:${env.SELLER_PORT}`);
 
-    console.info(`Environment: ${env.APP_ENV}`);
-  },
-);
+  console.info(`Environment: ${env.APP_ENV}`);
+});
 
 function shutdown(signal: string): void {
   console.info(`Received ${signal}. Shutting down server.`);
