@@ -3,7 +3,10 @@ import cors from "cors";
 import helmet from "helmet";
 
 import { env } from "./config/env.js";
+
 import { healthRouter } from "./routes/health.js";
+import { attractionsRouter } from "./routes/attractions.js";
+import { offersRouter } from "./routes/offers.js";
 
 export function createApp() {
   const app = express();
@@ -23,6 +26,8 @@ export function createApp() {
   app.use(express.json({ limit: "100kb" }));
 
   app.use("/health", healthRouter);
+  app.use("/atracoes", attractionsRouter);
+  app.use("/ofertas", offersRouter);
 
   app.use((_req, res) => {
     res.status(404).json({
