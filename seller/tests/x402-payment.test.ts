@@ -28,8 +28,18 @@ const ticketingUrl =
 const mobilityUrl =
   "/mobilidade/tempo-de-trajeto?originId=mercado-modelo&destinationId=passeio-de-barco&departureTime=14:00&transportMode=car";
 
-function decodeRequired(header: string): PaymentRequired {
-  return JSON.parse(Buffer.from(header, "base64").toString("utf8")) as PaymentRequired;
+function requireHeader(header: string | undefined, name: string): string {
+  if (typeof header !== "string" || header.trim().length === 0) {
+    throw new Error(`Missing or invalid HTTP header: ${name}`);
+  }
+
+  return header;
+}
+
+function decodeRequired(header: string | undefined): PaymentRequired {
+  const value = requireHeader(header, "PAYMENT-REQUIRED");
+
+  return JSON.parse(Buffer.from(value, "base64").toString("utf8")) as PaymentRequired;
 }
 
 function encodePayment(required: PaymentRequired): string {
@@ -307,7 +317,10 @@ describe("x402 payment lifecycle", () => {
     expect(response.headers["payment-response"]).toBeDefined();
 
     const settlement = JSON.parse(
-      Buffer.from(response.headers["payment-response"], "base64").toString("utf8"),
+      Buffer.from(
+        requireHeader(response.headers["payment-response"], "PAYMENT-RESPONSE"),
+        "base64",
+      ).toString("utf8"),
     );
 
     expect(settlement).toMatchObject({
