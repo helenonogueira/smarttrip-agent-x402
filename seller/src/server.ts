@@ -1,24 +1,29 @@
-import { app } from "./app.js";
+import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 
-const server = app.listen(env.SELLER_PORT, env.SELLER_HOST, () => {
-  console.info("SmartTrip Seller API started");
+import { createPaymentMiddleware } from "./middleware/payment.js";
 
-  console.info(`Server: http://${env.SELLER_HOST}:${env.SELLER_PORT}`);
+const paymentMiddleware = createPaymentMiddleware();
 
-  console.info(`Environment: ${env.APP_ENV}`);
+const app = createApp({
+  paymentMiddleware,
 });
 
-function shutdown(signal: string): void {
-  console.info(`Received ${signal}. Shutting down server.`);
+const server = app.listen(env.SELLER_PORT, env.SELLER_HOST, () => {
+  console.log(`SmartTrip Seller running at http://${env.SELLER_HOST}:${env.SELLER_PORT}`);
+
+  console.log("x402 payment middleware configured.");
+});
+
+function shutdown(signal: string) {
+  console.log(`Received ${signal}. Shutting down...`);
 
   server.close((error) => {
     if (error) {
-      console.error("Error shutting down server:", error.message);
+      console.error("Error during server shutdown.");
       process.exit(1);
     }
 
-    console.info("Server stopped successfully.");
     process.exit(0);
   });
 }

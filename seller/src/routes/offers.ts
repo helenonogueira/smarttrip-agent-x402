@@ -1,48 +1,50 @@
 import { Router } from "express";
 
-import { getOfferById, listOffers } from "../services/offers.js";
+import { listOffers, getOfferById } from "../services/offers.js";
 
-export const offersRouter = Router();
+export function createOffersRouter(paymentEnabled = false) {
+  const router = Router();
 
-offersRouter.get("/", (_req, res) => {
-  const data = listOffers();
+  const paymentMetadata = {
+    simulated: true,
+    consultationPriceUsdc: "0.000000",
+    paymentProtocol: "x402",
+    paymentProtocolVersion: 2,
+    paymentStatus: paymentEnabled ? "integrated" : "not-integrated",
+    network: "eip155:84532",
+  };
 
-  res.status(200).json({
-    data,
-    metadata: {
-      total: data.length,
-      simulated: true,
-      consultationPriceUsdc: "0.000000",
-      paymentProtocol: "x402",
-      paymentProtocolVersion: 2,
-      paymentStatus: "not-integrated",
-      network: "eip155:84532",
-    },
-  });
-});
+  router.get("/", (_req, res) => {
+    const data = listOffers();
 
-offersRouter.get("/:id", (req, res) => {
-  const offer = getOfferById(req.params.id);
-
-  if (!offer) {
-    res.status(404).json({
-      error: {
-        code: "OFFER_NOT_FOUND",
-        message: "Oferta não encontrada.",
+    res.status(200).json({
+      data,
+      metadata: {
+        total: data.length,
+        ...paymentMetadata,
       },
     });
-
-    return;
-  }
-
-  res.status(200).json({
-    data: offer,
-    metadata: {
-      simulated: true,
-      consultationPriceUsdc: "0.000000",
-      paymentProtocol: "x402",
-      paymentProtocolVersion: 2,
-      paymentStatus: "not-integrated",
-    },
   });
-});
+
+  router.get("/:id", (req, res) => {
+    const offer = getOfferById(req.params.id);
+
+    if (!offer) {
+      res.status(404).json({
+        error: {
+          code: "OFFER_NOT_FOUND",
+          message: "Oferta não encontrada.",
+        },
+      });
+
+      return;
+    }
+
+    res.status(200).json({
+      data: offer,
+      metadata: paymentMetadata,
+    });
+  });
+
+  return router;
+}

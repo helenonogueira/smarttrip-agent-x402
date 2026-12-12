@@ -1,4 +1,6 @@
 import express from "express";
+import type { RequestHandler } from "express";
+
 import cors from "cors";
 import helmet from "helmet";
 
@@ -6,12 +8,26 @@ import { env } from "./config/env.js";
 
 import { healthRouter } from "./routes/health.js";
 import { attractionsRouter } from "./routes/attractions.js";
-import { offersRouter } from "./routes/offers.js";
+import { createOffersRouter } from "./routes/offers.js";
 
-export function createApp() {
+import { agendaRouter } from "./routes/agenda.js";
+import { ticketingRouter } from "./routes/ticketing.js";
+import { mobilityRouter } from "./routes/mobility.js";
+
+import { providerOffers } from "./data/offers.js";
+
+import { validateCommercialRequest } from "./middleware/validate-commercial.js";
+
+interface AppOptions {
+  paymentMiddleware?: RequestHandler;
+}
+
+export function createApp(options: AppOptions = {}) {
   const app = express();
 
   app.disable("x-powered-by");
+  app.enable("case sensitive routing");
+  app.enable("strict routing");
 
   app.use(helmet());
 
@@ -19,7 +35,8 @@ export function createApp() {
     cors({
       origin: env.FRONTEND_URL,
       methods: ["GET", "POST", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization"],
+      allowedHeaders: ["Content-Type", "Authorization", "PAYMENT-SIGNATURE"],
+      exposedHeaders: ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE"],
     }),
   );
 
@@ -27,7 +44,37 @@ export function createApp() {
 
   app.use("/health", healthRouter);
   app.use("/atracoes", attractionsRouter);
-  app.use("/ofertas", offersRouter);
+  app.use("/ofertas", createOffersRouter(Boolean(options.paymentMiddleware)));
+
+  if (options.paymentMiddleware) {
+    const commercialRoutes = new Set(
+      providerOffers.map((offer) => `${offer.method} ${offer.endpoint}`),
+    );
+
+    app.use((req, res, next) => {
+      const route = `${req.method} ${req.path}`;
+
+      if (!commercialRoutes.has(route)) {
+        res.status(404).json({
+          error: {
+            code: "ROUTE_NOT_FOUND",
+            message: "Rota não encontrada.",
+          },
+        });
+
+        return;
+      }
+
+      next();
+    });
+
+    app.use(validateCommercialRequest);
+    app.use(options.paymentMiddleware);
+
+    app.use("/agenda", agendaRouter);
+    app.use("/bilheteria", ticketingRouter);
+    app.use("/mobilidade", mobilityRouter);
+  }
 
   app.use((_req, res) => {
     res.status(404).json({
