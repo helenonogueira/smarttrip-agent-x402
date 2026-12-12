@@ -10,8 +10,7 @@ const app = createApp({
 });
 
 const server = app.listen(env.SELLER_PORT, env.SELLER_HOST, () => {
-  console.log(`SmartTrip Seller running at http://${env.SELLER_HOST}:${env.SELLER_PORT}`);
-
+  console.log("SmartTrip Seller started successfully.");
   console.log("x402 payment middleware configured.");
 });
 
