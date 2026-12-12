@@ -28,6 +28,13 @@ export default defineConfig({
       exclude: ["src/server.ts", "src/config/env.ts"],
 
       reportsDirectory: "./coverage",
+
+      thresholds: {
+        statements: 90,
+        branches: 90,
+        functions: 90,
+        lines: 90,
+      },
     },
   },
 });
