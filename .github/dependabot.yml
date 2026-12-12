@@ -12,3 +12,25 @@ updates:
       prefix: "ci"
     labels:
       - "dependencies"
+
+  - package-ecosystem: "npm"
+    directory: "/seller"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "America/Bahia"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    labels:
+      - "dependencies"
+    groups:
+      x402-sdk:
+        patterns:
+          - "@x402/*"
+      development-dependencies:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"

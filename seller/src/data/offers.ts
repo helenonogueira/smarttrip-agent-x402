@@ -1,0 +1,51 @@
+import type { ProviderOffer } from "../models/travel.js";
+
+export const providerOffers: ProviderOffer[] = [
+  {
+    id: "agenda",
+    name: "SmartTrip Agenda",
+    description: "Consulta de sessões e preços estimados por data.",
+    endpoint: "/agenda/cotacoes",
+    method: "GET",
+    priceUsdcUnits: 10000,
+    currency: "USDC",
+    network: "eip155:84532",
+    coverage: "Atrações turísticas cadastradas em Salvador/BA.",
+    updateFrequency: "daily",
+    bestFor: ["Comparação de preços", "Planejamento antecipado", "Flexibilidade de datas"],
+  },
+  {
+    id: "ticketing",
+    name: "SmartTrip Bilheteria",
+    description: "Consulta de preços finais e vagas disponíveis por sessão.",
+    endpoint: "/bilheteria/cotacoes",
+    method: "GET",
+    priceUsdcUnits: 30000,
+    currency: "USDC",
+    network: "eip155:84532",
+    coverage: "Sessões cadastradas das atrações de Salvador/BA.",
+    updateFrequency: "on-demand",
+    bestFor: [
+      "Confirmação de disponibilidade",
+      "Grupos de viajantes",
+      "Passeios com data e horário definidos",
+    ],
+  },
+  {
+    id: "mobility",
+    name: "SmartTrip Mobilidade",
+    description: "Consulta de duração estimada de deslocamentos.",
+    endpoint: "/mobilidade/tempo-de-trajeto",
+    method: "GET",
+    priceUsdcUnits: 20000,
+    currency: "USDC",
+    network: "eip155:84532",
+    coverage: "Trajetos cadastrados entre atrações de Salvador/BA.",
+    updateFrequency: "on-demand",
+    bestFor: [
+      "Viabilidade de deslocamentos",
+      "Roteiros com horários restritos",
+      "Comparação de meios de transporte",
+    ],
+  },
+];

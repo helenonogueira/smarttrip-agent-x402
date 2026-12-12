@@ -1,10 +1,10 @@
-
 name: CI
 
 on:
   push:
     branches:
       - main
+      - "feature/**"
   pull_request:
     branches:
       - main
@@ -60,3 +60,59 @@ jobs:
             echo "Unexpected environment file tracked by Git."
             exit 1
           fi
+
+  seller-validation:
+    name: Seller Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: seller
+
+    env:
+      APP_ENV: test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+          cache-dependency-path: seller/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Build Seller
+        run: npm run build
+
+      - name: Run automated tests and coverage
+        run: npm run test:coverage
+
+      - name: Audit all dependencies
+        run: npm audit --audit-level=high
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seller-coverage-report
+          path: seller/coverage/
+          retention-days: 7
+          if-no-files-found: warn
