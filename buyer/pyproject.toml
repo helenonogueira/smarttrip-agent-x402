@@ -12,6 +12,7 @@ dependencies = [
     "eth-account==0.14.0",
     "eth-keys==0.8.0",
     "python-dotenv==1.2.4",
+    "x402[evm,httpx]==2.31.0",
 ]
 
 [dependency-groups]
@@ -69,3 +70,4 @@ python_version = "3.12"
 strict = true
 warn_unused_configs = true
 ignore_missing_imports = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR/.."
