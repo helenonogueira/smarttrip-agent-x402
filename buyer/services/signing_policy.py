@@ -2,6 +2,7 @@
 
 import re
 import time
+from dataclasses import dataclass, field
 from threading import Lock
 from typing import Any
 
@@ -46,6 +47,19 @@ def normalize_address(value: Any) -> str:
     return value.lower()
 
 
+@dataclass(frozen=True)
+class SignedAuthorization:
+    """Immutable snapshot of a successfully signed authorization."""
+
+    sender: str
+    recipient: str
+    amount_units: int
+    valid_after: int
+    valid_before: int
+    nonce: bytes
+    signature: bytes = field(repr=False)
+
+
 class GuardedPaymentSigner:
     """Allow only one signature for a previously approved payment."""
 
@@ -73,6 +87,7 @@ class GuardedPaymentSigner:
         self._amount_units = amount_units
         self._timeout_seconds = timeout_seconds
         self._used = False
+        self._signed_authorization: SignedAuthorization | None = None
         self._lock = Lock()
 
     @property
@@ -86,6 +101,12 @@ class GuardedPaymentSigner:
         with self._lock:
             return self._used
 
+    @property
+    def signed_authorization(self) -> SignedAuthorization | None:
+        """Return the successfully signed authorization, if available."""
+        with self._lock:
+            return self._signed_authorization
+
     def sign_typed_data(
         self,
         domain: TypedDataDomain,
@@ -93,26 +114,52 @@ class GuardedPaymentSigner:
         primary_type: str,
         message: dict[str, Any],
     ) -> bytes:
-        """Validate the complete authorization before signing."""
+        """Validate, sign and retain the approved authorization."""
         with self._lock:
             if self._used:
                 raise SigningPolicyError(
                     "Payment signing authorization already consumed."
                 )
 
-            # Consume the authorization even if validation fails.
             self._used = True
+
+            approved_message = dict(message)
 
             self._validate_domain(domain)
             self._validate_types(types, primary_type)
-            self._validate_message(message)
+            self._validate_message(approved_message)
 
-            return self._signer.sign_typed_data(
+            sender = normalize_address(approved_message["from"])
+            recipient = normalize_address(approved_message["to"])
+            amount_units = int(approved_message["value"])
+            valid_after = int(approved_message["validAfter"])
+            valid_before = int(approved_message["validBefore"])
+            nonce = bytes(approved_message["nonce"])
+
+            signature = self._signer.sign_typed_data(
                 domain,
                 types,
                 primary_type,
-                message,
+                approved_message,
             )
+
+            if not isinstance(signature, bytes) or len(signature) != 65:
+                raise SigningPolicyError("Invalid payment signature format.")
+
+            if signature[64] not in (27, 28):
+                raise SigningPolicyError("Invalid signature recovery identifier.")
+
+            self._signed_authorization = SignedAuthorization(
+                sender=sender,
+                recipient=recipient,
+                amount_units=amount_units,
+                valid_after=valid_after,
+                valid_before=valid_before,
+                nonce=nonce,
+                signature=signature,
+            )
+
+            return signature
 
     def _validate_domain(self, domain: TypedDataDomain) -> None:
         if not isinstance(domain, TypedDataDomain):

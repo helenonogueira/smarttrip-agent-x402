@@ -398,3 +398,93 @@ def test_all_service_prices_are_supported(
     assert guard.sign_typed_data(domain, types, PRIMARY_TYPE, message) == SIGNATURE
 
     signer.sign_typed_data.assert_called_once()
+
+
+def test_successful_signature_retains_snapshot(
+    guard: GuardedPaymentSigner,
+    domain: TypedDataDomain,
+    types: dict[str, list[TypedDataField]],
+    message: dict[str, Any],
+) -> None:
+    assert guard.signed_authorization is None
+
+    guard.sign_typed_data(
+        domain,
+        types,
+        PRIMARY_TYPE,
+        message,
+    )
+
+    signed = guard.signed_authorization
+
+    assert signed is not None
+    assert signed.sender == BUYER_ADDRESS.lower()
+    assert signed.recipient == SELLER_ADDRESS.lower()
+    assert signed.amount_units == AMOUNT
+    assert signed.valid_after == message["validAfter"]
+    assert signed.valid_before == message["validBefore"]
+    assert signed.nonce == message["nonce"]
+    assert signed.signature == SIGNATURE
+
+    message["value"] = 30_000
+    message["nonce"] = b"\x33" * 32
+
+    assert signed.amount_units == AMOUNT
+    assert signed.nonce == b"\x22" * 32
+
+
+@pytest.mark.parametrize(
+    "invalid_signature",
+    [
+        None,
+        "invalid",
+        b"",
+        b"\x11" * 64,
+        b"\x11" * 66,
+        b"\x11" * 64 + b"\x00",
+        b"\x11" * 64 + b"\x1d",
+    ],
+)
+def test_invalid_signature_never_creates_snapshot(
+    guard: GuardedPaymentSigner,
+    signer: Mock,
+    domain: TypedDataDomain,
+    types: dict[str, list[TypedDataField]],
+    message: dict[str, Any],
+    invalid_signature: Any,
+) -> None:
+    signer.sign_typed_data.return_value = invalid_signature
+
+    with pytest.raises(SigningPolicyError):
+        guard.sign_typed_data(
+            domain,
+            types,
+            PRIMARY_TYPE,
+            message,
+        )
+
+    assert guard.used
+    assert guard.signed_authorization is None
+
+    signer.sign_typed_data.assert_called_once()
+
+
+def test_signer_failure_never_creates_snapshot(
+    guard: GuardedPaymentSigner,
+    signer: Mock,
+    domain: TypedDataDomain,
+    types: dict[str, list[TypedDataField]],
+    message: dict[str, Any],
+) -> None:
+    signer.sign_typed_data.side_effect = RuntimeError("Signing unavailable")
+
+    with pytest.raises(RuntimeError):
+        guard.sign_typed_data(
+            domain,
+            types,
+            PRIMARY_TYPE,
+            message,
+        )
+
+    assert guard.used
+    assert guard.signed_authorization is None

@@ -2,8 +2,7 @@
 
 import base64
 import binascii
-import json
-import re
+from contextlib import suppress
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Any
@@ -11,14 +10,20 @@ from urllib.parse import urlsplit
 
 import httpx
 from x402 import x402ClientSync
-from x402.http.utils import (
-    decode_payment_response_header,
-    encode_payment_signature_header,
-)
+from x402.http.utils import encode_payment_signature_header
 from x402.mechanisms.evm.exact.client import ExactEvmScheme
 from x402.mechanisms.evm.signer import ClientEvmSigner
 from x402.schemas.payments import PaymentPayload
 
+from buyer.services.payment_payload_validator import (
+    validate_payment_payload,
+)
+from buyer.services.payment_receipt_validator import (
+    validate_payment_receipt,
+)
+from buyer.services.payment_trace import (
+    PaymentTraceStore,
+)
 from buyer.services.payment_validator import (
     ALLOWED_NETWORK,
     SERVICE_PRICES,
@@ -28,9 +33,14 @@ from buyer.services.payment_validator import (
     validate_payment_requirements,
 )
 from buyer.services.signing_policy import GuardedPaymentSigner
+from buyer.services.strict_json import (
+    StrictJSONError,
+    decode_json_object,
+)
 
 MAX_HEADER_LENGTH = 65_536
 FREE_PATHS = {"/health", "/atracoes", "/ofertas"}
+PAYMENT_EXECUTION_LOCK = Lock()
 
 
 class PaymentProtocolError(RuntimeError):
@@ -39,6 +49,10 @@ class PaymentProtocolError(RuntimeError):
 
 class PaymentPendingError(RuntimeError):
     """Raised when settlement cannot be safely determined."""
+
+
+class UnresolvedPaymentError(RuntimeError):
+    """Raised when a previous payment requires investigation."""
 
 
 @dataclass
@@ -108,25 +122,20 @@ class ConsultationResult:
 
 def decode_raw_header(header: str) -> dict[str, Any]:
     """Decode a bounded base64 JSON object without SDK coercion."""
-
     if not header or len(header) > MAX_HEADER_LENGTH:
         raise PaymentProtocolError("Invalid payment header length.")
 
     try:
         decoded = base64.b64decode(header, validate=True)
-        data = json.loads(decoded.decode("utf-8"))
-    except (ValueError, UnicodeError, binascii.Error) as exc:
+
+        return decode_json_object(decoded.decode("utf-8"))
+
+    except (StrictJSONError, UnicodeError, binascii.Error) as exc:
         raise PaymentProtocolError("Invalid payment header encoding.") from exc
-
-    if not isinstance(data, dict):
-        raise PaymentProtocolError("Payment header must contain a JSON object.")
-
-    return data
 
 
 def read_json_response(response: httpx.Response) -> dict[str, Any]:
-    """Require a JSON object as the Seller response."""
-
+    """Require a strict JSON object as the Seller response."""
     content_type = response.headers.get("Content-Type", "")
     mime_type = content_type.split(";", 1)[0].strip().lower()
 
@@ -134,14 +143,10 @@ def read_json_response(response: httpx.Response) -> dict[str, Any]:
         raise PaymentProtocolError("Unexpected response content type.")
 
     try:
-        data = response.json()
-    except ValueError as exc:
+        return decode_json_object(response.content.decode("utf-8"))
+
+    except (StrictJSONError, UnicodeError) as exc:
         raise PaymentProtocolError("Invalid JSON response.") from exc
-
-    if not isinstance(data, dict):
-        raise PaymentProtocolError("Response must contain a JSON object.")
-
-    return data
 
 
 class X402HttpClient:
@@ -153,11 +158,14 @@ class X402HttpClient:
         policy: PaymentPolicy,
         signer: ClientEvmSigner,
         budget: TaskBudget,
+        trace_store: PaymentTraceStore,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._policy = policy
         self._signer = signer
         self._budget = budget
+        self._trace_store = trace_store
+        self._payment_blocked = False
 
         self._http = httpx.Client(
             timeout=httpx.Timeout(120.0, connect=10.0),
@@ -191,7 +199,6 @@ class X402HttpClient:
     def get(self, url: str) -> ConsultationResult:
         path = self._validate_url(url)
 
-        # Normalize the URL before binding it to payment requirements.
         request = self._http.build_request("GET", url)
         requested_url = str(request.url)
 
@@ -221,6 +228,29 @@ class X402HttpClient:
         if path not in SERVICE_PRICES:
             raise PaymentProtocolError("Free service requested an unexpected payment.")
 
+        with PAYMENT_EXECUTION_LOCK:
+            return self._execute_payment(
+                response,
+                requested_url,
+            )
+
+    def _execute_payment(
+        self,
+        response: httpx.Response,
+        requested_url: str,
+    ) -> ConsultationResult:
+        """Execute a serialized and persistently traced payment."""
+
+        if self._payment_blocked or self._trace_store.payments_blocked():
+            raise UnresolvedPaymentError(
+                "Payment execution is blocked after an uncertain outcome."
+            )
+
+        if self._trace_store.list_unresolved():
+            raise UnresolvedPaymentError(
+                "Previous payment authorization requires investigation."
+            )
+
         required_headers = response.headers.get_list("PAYMENT-REQUIRED")
 
         if len(required_headers) != 1:
@@ -240,8 +270,24 @@ class X402HttpClient:
         requirement = validated.accepts[0]
         amount = int(requirement.amount)
 
-        # Reserve before invoking the SDK or the signing provider.
+        if validated.resource is None:
+            raise PaymentProtocolError("Missing validated payment resource.")
+
+        expected_resource = validated.resource.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+        )
+
+        expected_requirements = requirement.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+        )
+
         self._budget.reserve(amount)
+
+        payment_id: str | None = None
 
         try:
             guarded_signer = GuardedPaymentSigner(
@@ -260,9 +306,11 @@ class X402HttpClient:
 
             payload = sdk.create_payment_payload(validated)
 
-            if not guarded_signer.used:
+            signed = guarded_signer.signed_authorization
+
+            if signed is None:
                 raise PaymentProtocolError(
-                    "Payment payload created without guarded signing."
+                    "Payment payload created without successful guarded signing."
                 )
 
             if not isinstance(payload, PaymentPayload):
@@ -270,20 +318,48 @@ class X402HttpClient:
 
             signature_header = encode_payment_signature_header(payload)
 
+            validate_payment_payload(
+                decode_raw_header(signature_header),
+                expected_resource=expected_resource,
+                expected_requirements=expected_requirements,
+                signed=signed,
+            )
+
             paid_request = self._http.build_request(
                 "GET",
                 requested_url,
                 headers={"PAYMENT-SIGNATURE": signature_header},
             )
 
+            trace = self._trace_store.create_signed(
+                resource_url=requested_url,
+                signed=signed,
+            )
+
+            payment_id = trace.payment_id
+
         except Exception:
-            # The authorization has not been transmitted.
+            # No signed payment request has been transmitted.
+            self._budget.release(amount)
+            raise
+
+        # Persist submission intent before the HTTP request.
+        try:
+            self._trace_store.mark_submitted(payment_id)
+
+        except Exception:
+            # No request was transmitted, but the database transition
+            # may have committed before the storage error occurred.
+            self._payment_blocked = True
+
+            # Preserve the unresolved record if cancellation fails.
+            with suppress(Exception):
+                self._trace_store.mark_cancelled(payment_id)
+
             self._budget.release(amount)
             raise
 
         # From this point onward, the authorization may reach the Seller.
-        # Never release funds automatically or create another authorization
-        # if the settlement outcome is uncertain.
         try:
             paid_response = self._http.send(
                 paid_request,
@@ -295,56 +371,67 @@ class X402HttpClient:
             if len(settlement_headers) != 1:
                 raise PaymentProtocolError("Missing or ambiguous settlement response.")
 
-            settlement_header = settlement_headers[0]
-            raw_settlement = decode_raw_header(settlement_header)
+            raw_settlement = decode_raw_header(settlement_headers[0])
 
-            if raw_settlement.get("success") is not True:
-                raise PaymentProtocolError("Settlement not confirmed.")
+            receipt = validate_payment_receipt(
+                raw_settlement,
+                expected_payer=signed.sender,
+                expected_amount_units=amount,
+            )
 
-            settlement = decode_payment_response_header(settlement_header)
+            self._trace_store.block_payments(payment_id)
 
-            if not settlement.success:
-                raise PaymentProtocolError("Settlement not confirmed.")
-
-            if settlement.network != ALLOWED_NETWORK:
-                raise PaymentProtocolError("Unexpected settlement network.")
-
-            if (
-                settlement.payer is None
-                or settlement.payer.lower() != self._signer.address.lower()
-            ):
-                raise PaymentProtocolError("Unexpected settlement payer.")
-
-            if settlement.amount is not None and raw_settlement.get("amount") != str(
-                amount
-            ):
-                raise PaymentProtocolError("Unexpected settlement amount.")
-
-            if (
-                re.fullmatch(
-                    r"0x[0-9a-fA-F]{64}",
-                    settlement.transaction,
-                )
-                is None
-            ):
-                raise PaymentProtocolError("Invalid transaction hash.")
+            self._trace_store.mark_settled(
+                payment_id,
+                receipt,
+            )
 
         except Exception:
+            self._payment_blocked = True
+
+            # SUBMITTED is also an unresolved state.
+            # Never release the reservation after transmission.
+            with suppress(Exception):
+                self._trace_store.mark_pending(payment_id)
+
             raise PaymentPendingError(
                 "Settlement outcome is uncertain. Reserved funds must remain pending."
             ) from None
 
-        # A valid settlement receipt was returned by the Seller.
-        # Independent blockchain verification is performed separately.
-        self._budget.confirm(amount)
+        try:
+            self._budget.confirm(amount)
 
-        if paid_response.status_code != 200:
-            raise PaymentProtocolError(
-                "Payment reported as settled, but service delivery failed."
+        except Exception:
+            self._payment_blocked = True
+
+            raise PaymentPendingError(
+                "Settlement was recorded, but budget confirmation failed."
+            ) from None
+
+        try:
+            if paid_response.status_code != 200:
+                raise PaymentProtocolError(
+                    "Payment reported as settled, but service delivery failed."
+                )
+
+            result = ConsultationResult(
+                data=read_json_response(paid_response),
+                paid_units=amount,
+                transaction=receipt.transaction,
             )
 
-        return ConsultationResult(
-            data=read_json_response(paid_response),
-            paid_units=amount,
-            transaction=settlement.transaction,
-        )
+        except Exception:
+            self._payment_blocked = True
+            raise
+
+        try:
+            self._trace_store.unblock_payments(payment_id)
+
+        except Exception:
+            self._payment_blocked = True
+
+            raise PaymentPendingError(
+                "Payment completed, but financial guard release failed."
+            ) from None
+
+        return result

@@ -84,7 +84,7 @@ def test_accepts_valid_payment(
     assert result.accepts[0].amount == "10000"
     assert result.accepts[0].pay_to == SELLER_ADDRESS
     assert result.accepts[0].network == "eip155:84532"
-    assert result.accepts[0].extra["assetTransferMethod"] == "eip3009"
+    assert "assetTransferMethod" not in result.accepts[0].extra
 
 
 @pytest.mark.parametrize(

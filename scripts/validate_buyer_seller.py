@@ -13,6 +13,9 @@ from buyer.services.payment_validator import (
     PaymentPolicy,
 )
 from buyer.services.x402_client import TaskBudget, X402HttpClient
+from tempfile import TemporaryDirectory
+
+from buyer.services.payment_trace import PaymentTraceStore
 
 
 class DisabledSigner:
@@ -60,10 +63,18 @@ def main() -> None:
     budget = TaskBudget(0)
     signer = DisabledSigner()
 
+    temporary_directory = TemporaryDirectory()
+
+    trace_store = PaymentTraceStore(
+        Path(temporary_directory.name)
+        / "payment_traces.sqlite3"
+    )
+
     client = X402HttpClient(
         policy=policy,
         signer=signer,
         budget=budget,
+        trace_store=trace_store,
     )
 
     free_paths = [
@@ -167,7 +178,12 @@ def main() -> None:
 
         print()
         print("=" * 64)
+        if trace_store.list_unresolved():
+            raise RuntimeError(
+                "Unexpected unresolved payment authorization."
+            )
         print("INTEGRATION SUMMARY")
+        print("Unresolved payment authorizations: 0")
         print("=" * 64)
         print(f"Free services validated: {free_success}/3")
         print(f"Paid services blocked: {blocked_payments}/3")
@@ -180,7 +196,10 @@ def main() -> None:
         print("=" * 64)
 
     finally:
-        client.close()
+        try:
+            client.close()
+        finally:
+            temporary_directory.cleanup()
 
 
 if __name__ == "__main__":

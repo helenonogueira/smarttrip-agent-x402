@@ -190,11 +190,7 @@ def validate_payment_requirements(
                 "amount": str(expected_amount),
                 "payTo": policy.seller_address,
                 "maxTimeoutSeconds": timeout,
-                "extra": {
-                    "name": "USDC",
-                    "version": "2",
-                    "assetTransferMethod": "eip3009",
-                },
+                "extra": dict(extra),
             }
         ],
     }
