@@ -105,3 +105,11 @@ class PaymentResponse(BaseModel):
             created_at=payment.created_at,
             updated_at=payment.updated_at,
         )
+
+
+class ExecuteTaskResponse(BaseModel):
+    """Agent execution result with authoritative financial information."""
+
+    task: TaskResponse
+    recommendation: str | None
+    payments: list[PaymentResponse]

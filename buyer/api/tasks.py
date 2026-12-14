@@ -6,21 +6,25 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from buyer.api.dependencies import (
     get_current_user,
+    get_execution_service,
     get_repository,
 )
 from buyer.api.schemas import (
     CreateTaskRequest,
+    ExecuteTaskResponse,
     PaymentResponse,
     TaskResponse,
 )
+from buyer.services.agent_execution import AgentExecutionService
 from buyer.services.operational_repository import OperationalRepository
-from buyer.services.task_models import Task
+from buyer.services.task_models import Task, TaskStateError
 from buyer.services.task_repository import TaskNotFoundError
 
 router = APIRouter(
     prefix="/tasks",
     tags=["Tasks"],
 )
+
 
 RepositoryDependency = Annotated[
     OperationalRepository,
@@ -30,6 +34,11 @@ RepositoryDependency = Annotated[
 UserDependency = Annotated[
     str,
     Depends(get_current_user),
+]
+
+ExecutionDependency = Annotated[
+    AgentExecutionService,
+    Depends(get_execution_service),
 ]
 
 
@@ -123,3 +132,39 @@ def list_task_payments(
         ) from exc
 
     return [PaymentResponse.from_payment(payment) for payment in payments]
+
+
+@router.post(
+    "/{task_id}/execute",
+    response_model=ExecuteTaskResponse,
+)
+def execute_task(
+    task_id: str,
+    user_id: UserDependency,
+    execution_service: ExecutionDependency,
+) -> ExecuteTaskResponse:
+    """Execute an authorized task once."""
+
+    try:
+        result = execution_service.execute(
+            task_id=task_id,
+            user_id=user_id,
+        )
+
+    except TaskNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found.",
+        ) from exc
+
+    except TaskStateError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Task cannot be executed in its current state.",
+        ) from exc
+
+    return ExecuteTaskResponse(
+        task=TaskResponse.from_task(result.task),
+        recommendation=result.recommendation,
+        payments=[PaymentResponse.from_payment(payment) for payment in result.payments],
+    )

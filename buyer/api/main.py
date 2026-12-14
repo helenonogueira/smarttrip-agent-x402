@@ -3,10 +3,19 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from buyer.agent.agent_runner import (
+    AgentRunnerSettings,
+    create_agent_runner,
+)
 from buyer.api.tasks import router as tasks_router
+from buyer.services.agent_execution import (
+    AgentExecutionService,
+    AgentRunner,
+)
 from buyer.services.operational_repository import OperationalRepository
 
 
@@ -22,8 +31,13 @@ def create_app(
     *,
     database_path: Path | None = None,
     development_mode: bool = False,
+    agent_runner: AgentRunner | None = None,
+    agent_settings: AgentRunnerSettings | None = None,
 ) -> FastAPI:
     """Create the SmartTrip Buyer API."""
+
+    if agent_runner is not None and agent_settings is not None:
+        raise ValueError("Configure either an agent runner or agent settings.")
 
     application = FastAPI(
         title="SmartTrip Buyer API",
@@ -35,9 +49,28 @@ def create_app(
 
     application.state.development_mode = development_mode
 
-    application.state.repository = (
+    repository = (
         OperationalRepository(database_path) if database_path is not None else None
     )
+
+    application.state.repository = repository
+    application.state.execution_service = None
+
+    if agent_runner is not None or agent_settings is not None:
+        if repository is None:
+            raise ValueError("Agent execution requires operational storage.")
+
+        if agent_settings is not None:
+            agent_runner = create_agent_runner(
+                repository=repository,
+                settings=agent_settings,
+            )
+
+        if agent_runner is not None:
+            application.state.execution_service = AgentExecutionService(
+                repository=repository,
+                runner=agent_runner,
+            )
 
     @application.get(
         "/health",
@@ -64,11 +97,24 @@ def create_local_app() -> FastAPI:
     if os.getenv("SMARTTRIP_DEVELOPMENT_MODE") != "1":
         raise RuntimeError("Local development mode must be explicitly enabled.")
 
-    database_path = Path(__file__).resolve().parents[1] / "data" / "operational.sqlite3"
+    root_dir = Path(__file__).resolve().parents[2]
+
+    load_dotenv(
+        root_dir / ".env",
+        override=False,
+    )
+
+    database_path = root_dir / "buyer" / "data" / "operational.sqlite3"
+
+    agent_settings = None
+
+    if os.getenv("SMARTTRIP_AGENT_ENABLED") == "1":
+        agent_settings = AgentRunnerSettings.from_environment()
 
     return create_app(
         database_path=database_path,
         development_mode=True,
+        agent_settings=agent_settings,
     )
 
 
