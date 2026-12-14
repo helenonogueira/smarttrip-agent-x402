@@ -64,3 +64,17 @@ Desktop.ini
 *.tmp
 tmp/
 temp/
+
+# Local payment trace databases
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Local one-time payment execution markers
+buyer/data/first_payment.attempt
+buyer/data/second_payment.attempt

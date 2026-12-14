@@ -1,0 +1,73 @@
+[project]
+name = "smarttrip-buyer"
+version = "0.1.0"
+description = "SmartTrip Buyer Agent with AWS KMS custody and x402 payments"
+requires-python = ">=3.12,<3.13"
+
+dependencies = [
+    "boto3==1.44.23",
+    "cryptography==51.0.1",
+    "eth-utils==6.0.0",
+    "eth-hash[pycryptodome]==0.8.0",
+    "eth-account==0.14.0",
+    "eth-keys==0.8.0",
+    "python-dotenv==1.2.4",
+    "x402[evm,httpx]==2.31.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+    "pip-audit==2.10.1",
+    "pre-commit==4.7.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = [".."]
+addopts = "-ra --strict-markers --strict-config"
+
+[tool.coverage.run]
+branch = true
+source = ["services"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 90
+
+[tool.coverage.html]
+directory = "coverage"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+ignore_missing_imports = true
+mypy_path = "$MYPY_CONFIG_FILE_DIR/.."
