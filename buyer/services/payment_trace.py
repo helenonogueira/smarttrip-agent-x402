@@ -89,6 +89,24 @@ class PaymentTraceStore:
     ) -> PaymentTrace:
         """Persist validated authorization metadata before submission."""
 
+        with self._connection() as connection:
+            trace = self.insert_signed(
+                connection,
+                resource_url=resource_url,
+                signed=signed,
+            )
+
+        return trace
+
+    @staticmethod
+    def insert_signed(
+        connection: sqlite3.Connection,
+        *,
+        resource_url: str,
+        signed: SignedAuthorization,
+    ) -> PaymentTrace:
+        """Insert authorization metadata using an existing transaction."""
+
         if (
             type(signed.amount_units) is not int
             or signed.amount_units not in SERVICE_PRICES.values()
@@ -110,51 +128,62 @@ class PaymentTraceStore:
         payment_id = uuid4().hex
 
         try:
-            with self._connection() as connection:
-                connection.execute(
-                    """
-                    INSERT INTO payment_traces (
-                        payment_id,
-                        resource_url,
-                        network,
-                        asset,
-                        payer,
-                        recipient,
-                        amount_units,
-                        nonce,
-                        valid_after,
-                        valid_before,
-                        status,
-                        created_at,
-                        updated_at
-                    )
-                    VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        'SIGNED', ?, ?
-                    )
-                    """,
-                    (
-                        payment_id,
-                        resource_url,
-                        ALLOWED_NETWORK,
-                        USDC_ADDRESS.lower(),
-                        signed.sender.lower(),
-                        signed.recipient.lower(),
-                        signed.amount_units,
-                        "0x" + signed.nonce.hex(),
-                        signed.valid_after,
-                        signed.valid_before,
-                        now,
-                        now,
-                    ),
+            connection.execute(
+                """
+                INSERT INTO payment_traces (
+                    payment_id,
+                    resource_url,
+                    network,
+                    asset,
+                    payer,
+                    recipient,
+                    amount_units,
+                    nonce,
+                    valid_after,
+                    valid_before,
+                    status,
+                    created_at,
+                    updated_at
                 )
+                VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    'SIGNED', ?, ?
+                )
+                """,
+                (
+                    payment_id,
+                    resource_url,
+                    ALLOWED_NETWORK,
+                    USDC_ADDRESS.lower(),
+                    signed.sender.lower(),
+                    signed.recipient.lower(),
+                    signed.amount_units,
+                    "0x" + signed.nonce.hex(),
+                    signed.valid_after,
+                    signed.valid_before,
+                    now,
+                    now,
+                ),
+            )
 
         except sqlite3.IntegrityError as exc:
             raise PaymentTraceError(
                 "Duplicate or invalid payment authorization."
             ) from exc
 
-        return self.get(payment_id)
+        row = connection.execute(
+            """
+            SELECT *
+            FROM payment_traces
+            WHERE payment_id = ?
+            """,
+            (payment_id,),
+        ).fetchone()
+
+        if row is None:
+            raise PaymentTraceError("Unable to retrieve payment authorization.")
+
+        return PaymentTrace(**dict(row))
 
     def get(self, payment_id: str) -> PaymentTrace:
         """Retrieve an individual payment trace."""
@@ -251,6 +280,24 @@ class PaymentTraceStore:
     ) -> PaymentTrace:
         """Record a validated provider-reported settlement."""
 
+        with self._connection() as connection:
+            trace = self.update_settled(
+                connection,
+                payment_id=payment_id,
+                receipt=receipt,
+            )
+
+        return trace
+
+    @staticmethod
+    def update_settled(
+        connection: sqlite3.Connection,
+        *,
+        payment_id: str,
+        receipt: PaymentReceipt,
+    ) -> PaymentTrace:
+        """Record settlement using an existing transaction."""
+
         if (
             re.fullmatch(
                 r"0x[0-9a-fA-F]{64}",
@@ -262,39 +309,50 @@ class PaymentTraceStore:
             raise PaymentTraceError("Invalid settlement transaction hash.")
 
         try:
-            with self._connection() as connection:
-                cursor = connection.execute(
-                    """
-                    UPDATE payment_traces
-                    SET status = 'SETTLED',
-                        transaction_hash = ?,
-                        reported_amount_units = ?,
-                        updated_at = ?
-                    WHERE payment_id = ?
-                      AND status = 'SUBMITTED'
-                      AND network = ?
-                      AND payer = ?
-                      AND (? IS NULL OR amount_units = ?)
-                    """,
-                    (
-                        receipt.transaction.lower(),
-                        receipt.reported_amount_units,
-                        int(time.time()),
-                        payment_id,
-                        receipt.network,
-                        receipt.payer.lower(),
-                        receipt.reported_amount_units,
-                        receipt.reported_amount_units,
-                    ),
-                )
+            cursor = connection.execute(
+                """
+                UPDATE payment_traces
+                SET status = 'SETTLED',
+                    transaction_hash = ?,
+                    reported_amount_units = ?,
+                    updated_at = ?
+                WHERE payment_id = ?
+                  AND status = 'SUBMITTED'
+                  AND network = ?
+                  AND payer = ?
+                  AND (? IS NULL OR amount_units = ?)
+                """,
+                (
+                    receipt.transaction.lower(),
+                    receipt.reported_amount_units,
+                    int(time.time()),
+                    payment_id,
+                    receipt.network,
+                    receipt.payer.lower(),
+                    receipt.reported_amount_units,
+                    receipt.reported_amount_units,
+                ),
+            )
 
-                if cursor.rowcount != 1:
-                    raise PaymentTraceError("Invalid settlement state or receipt.")
+            if cursor.rowcount != 1:
+                raise PaymentTraceError("Invalid settlement state or receipt.")
 
         except sqlite3.IntegrityError as exc:
             raise PaymentTraceError("Settlement transaction already recorded.") from exc
 
-        return self.get(payment_id)
+        row = connection.execute(
+            """
+            SELECT *
+            FROM payment_traces
+            WHERE payment_id = ?
+            """,
+            (payment_id,),
+        ).fetchone()
+
+        if row is None:
+            raise PaymentTraceError("Unable to retrieve settled payment.")
+
+        return PaymentTrace(**dict(row))
 
     def reconcile_expired(
         self,
