@@ -13,6 +13,10 @@ dependencies = [
     "eth-keys==0.8.0",
     "python-dotenv==1.2.4",
     "x402[evm,httpx]==2.31.0",
+    "fastapi==0.168.0",
+    "uvicorn==0.57.0",
+    "pydantic==2.14.4",
+    "httpx==0.29.0",
 ]
 
 [dependency-groups]
@@ -36,7 +40,7 @@ addopts = "-ra --strict-markers --strict-config"
 
 [tool.coverage.run]
 branch = true
-source = ["services"]
+source = ["services", "api"]
 
 [tool.coverage.report]
 show_missing = true

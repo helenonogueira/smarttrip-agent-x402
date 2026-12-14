@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from buyer.services.payment_reconciliation import (
     PaymentReconciliationError,
+    RpcCall,
 )
 from buyer.services.payment_trace import (
     PaymentTrace,
@@ -69,7 +70,7 @@ def make_rpc(
     *,
     used: bool = False,
     expired: bool = True,
-):
+) -> RpcCall:
     timestamp = trace.valid_before + 1 if expired else trace.valid_before
 
     def rpc_call(

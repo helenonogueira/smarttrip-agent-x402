@@ -1,6 +1,8 @@
 """Essential tests for on-chain payment reconciliation."""
 
+
 from dataclasses import replace
+from typing import TypedDict
 from unittest.mock import Mock
 
 import pytest
@@ -14,6 +16,17 @@ from buyer.services.payment_validator import (
     ALLOWED_NETWORK,
     USDC_ADDRESS,
 )
+
+
+class PaymentTraceChanges(TypedDict, total=False):
+    network: str
+    asset: str
+    payer: str
+    nonce: str
+    valid_before: int
+    transaction_hash: str | None
+    reported_amount_units: int | None
+
 
 PAYER = "0x" + "11" * 20
 RECIPIENT = "0x" + "22" * 20
@@ -167,9 +180,17 @@ def test_rejects_ineligible_status(
 )
 def test_rejects_invalid_trace(
     trace: PaymentTrace,
-    changes: dict[str, object],
+    changes: PaymentTraceChanges,
 ) -> None:
     rpc = make_rpc()
+
+    with pytest.raises(PaymentReconciliationError):
+        verify_expired_authorization(
+            trace=replace(trace, **changes),
+            rpc_call=rpc,
+        )
+
+    rpc.assert_not_called()
 
     with pytest.raises(PaymentReconciliationError):
         verify_expired_authorization(
