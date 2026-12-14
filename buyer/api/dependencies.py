@@ -4,6 +4,7 @@ from typing import cast
 
 from fastapi import HTTPException, Request
 
+from buyer.services.agent_execution import AgentExecutionService
 from buyer.services.operational_repository import OperationalRepository
 
 
@@ -48,3 +49,23 @@ def get_current_user(request: Request) -> str:
         )
 
     return "local-development-user"
+
+
+def get_execution_service(
+    request: Request,
+) -> AgentExecutionService:
+    """Return the configured agent execution service."""
+
+    service = getattr(
+        request.app.state,
+        "execution_service",
+        None,
+    )
+
+    if service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Agent execution is unavailable.",
+        )
+
+    return cast(AgentExecutionService, service)

@@ -551,3 +551,50 @@ def test_confirmed_payment_history(
     )
 
     assert unauthorized.status_code == 404
+
+
+def test_execute_task_success_and_prevent_reexecution(
+    database_path: Path,
+) -> None:
+    calls: list[str] = []
+
+    def runner(task: Task) -> str:
+        calls.append(task.task_id)
+        return "Roteiro turistico de teste."
+
+    application = create_app(
+        database_path=database_path,
+        development_mode=True,
+        agent_runner=runner,
+    )
+
+    task = create_task(application)
+    task_id = task["task_id"]
+
+    response = request(
+        application,
+        "POST",
+        f"/tasks/{task_id}/execute",
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["task"]["task_id"] == task_id
+    assert result["task"]["status"] == "COMPLETED"
+    assert result["task"]["confirmed_units"] == 0
+    assert result["task"]["pending_units"] == 0
+    assert result["task"]["available_units"] == 50_000
+    assert result["recommendation"] == "Roteiro turistico de teste."
+    assert result["payments"] == []
+    assert calls == [task_id]
+
+    repeated = request(
+        application,
+        "POST",
+        f"/tasks/{task_id}/execute",
+    )
+
+    assert repeated.status_code == 409
+    assert calls == [task_id]

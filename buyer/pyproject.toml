@@ -17,6 +17,7 @@ dependencies = [
     "uvicorn==0.57.0",
     "pydantic==2.14.4",
     "httpx==0.29.0",
+    "strands-agents==1.69.0",
 ]
 
 [dependency-groups]
@@ -40,7 +41,7 @@ addopts = "-ra --strict-markers --strict-config"
 
 [tool.coverage.run]
 branch = true
-source = ["services", "api"]
+source = ["services", "api", "agent", "tools"]
 
 [tool.coverage.report]
 show_missing = true
