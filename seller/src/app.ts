@@ -17,6 +17,7 @@ import { mobilityRouter } from "./routes/mobility.js";
 import { providerOffers } from "./data/offers.js";
 
 import { validateCommercialRequest } from "./middleware/validate-commercial.js";
+import { paymentDiagnostics } from "./middleware/payment-diagnostics.js";
 
 interface AppOptions {
   paymentMiddleware?: RequestHandler;
@@ -68,6 +69,7 @@ export function createApp(options: AppOptions = {}) {
       next();
     });
 
+    app.use(paymentDiagnostics);
     app.use(validateCommercialRequest);
     app.use(options.paymentMiddleware);
 

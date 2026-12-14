@@ -15,6 +15,7 @@ from x402.mechanisms.evm.exact.client import ExactEvmScheme
 from x402.mechanisms.evm.signer import ClientEvmSigner
 from x402.schemas.payments import PaymentPayload
 
+from buyer.services.payment_diagnostics import log_payment_failure
 from buyer.services.payment_payload_validator import (
     validate_payment_payload,
 )
@@ -343,11 +344,11 @@ class X402HttpClient:
             self._budget.release(amount)
             raise
 
-        # Persist submission intent before the HTTP request.
+            # Persist submission intent before the HTTP request.
         try:
             self._trace_store.mark_submitted(payment_id)
 
-        except Exception:
+        except Exception as exc:
             # No request was transmitted, but the database transition
             # may have committed before the storage error occurred.
             self._payment_blocked = True
@@ -357,21 +358,37 @@ class X402HttpClient:
                 self._trace_store.mark_cancelled(payment_id)
 
             self._budget.release(amount)
+
+            log_payment_failure(
+                stage="submission_persistence",
+                payment_id=payment_id,
+                error=exc,
+            )
+
             raise
 
-        # From this point onward, the authorization may reach the Seller.
+            # From this point onward, the authorization may reach the Seller.
+        stage = "payment_transmission"
+        paid_response: httpx.Response | None = None
+
         try:
             paid_response = self._http.send(
                 paid_request,
                 follow_redirects=False,
             )
 
+            stage = "settlement_header"
+
             settlement_headers = paid_response.headers.get_list("PAYMENT-RESPONSE")
 
             if len(settlement_headers) != 1:
                 raise PaymentProtocolError("Missing or ambiguous settlement response.")
 
+            stage = "settlement_decoding"
+
             raw_settlement = decode_raw_header(settlement_headers[0])
+
+            stage = "receipt_validation"
 
             receipt = validate_payment_receipt(
                 raw_settlement,
@@ -379,20 +396,31 @@ class X402HttpClient:
                 expected_amount_units=amount,
             )
 
+            stage = "financial_guard"
+
             self._trace_store.block_payments(payment_id)
+
+            stage = "settlement_persistence"
 
             self._trace_store.mark_settled(
                 payment_id,
                 receipt,
             )
 
-        except Exception:
+        except Exception as exc:
             self._payment_blocked = True
 
             # SUBMITTED is also an unresolved state.
             # Never release the reservation after transmission.
             with suppress(Exception):
                 self._trace_store.mark_pending(payment_id)
+
+            log_payment_failure(
+                stage=stage,
+                payment_id=payment_id,
+                error=exc,
+                response=paid_response,
+            )
 
             raise PaymentPendingError(
                 "Settlement outcome is uncertain. Reserved funds must remain pending."
@@ -401,8 +429,15 @@ class X402HttpClient:
         try:
             self._budget.confirm(amount)
 
-        except Exception:
+        except Exception as exc:
             self._payment_blocked = True
+
+            log_payment_failure(
+                stage="budget_confirmation",
+                payment_id=payment_id,
+                error=exc,
+                response=paid_response,
+            )
 
             raise PaymentPendingError(
                 "Settlement was recorded, but budget confirmation failed."
@@ -420,15 +455,30 @@ class X402HttpClient:
                 transaction=receipt.transaction,
             )
 
-        except Exception:
+        except Exception as exc:
             self._payment_blocked = True
+
+            log_payment_failure(
+                stage="service_delivery",
+                payment_id=payment_id,
+                error=exc,
+                response=paid_response,
+            )
+
             raise
 
         try:
             self._trace_store.unblock_payments(payment_id)
 
-        except Exception:
+        except Exception as exc:
             self._payment_blocked = True
+
+            log_payment_failure(
+                stage="guard_release",
+                payment_id=payment_id,
+                error=exc,
+                response=paid_response,
+            )
 
             raise PaymentPendingError(
                 "Payment completed, but financial guard release failed."

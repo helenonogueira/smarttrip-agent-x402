@@ -7,9 +7,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from buyer.services.payment_receipt_validator import PaymentReceipt
+from buyer.services.payment_schema import initialize_payment_schema
 from buyer.services.payment_validator import (
     ALLOWED_NETWORK,
     SERVICE_PRICES,
@@ -17,44 +19,13 @@ from buyer.services.payment_validator import (
 )
 from buyer.services.signing_policy import SignedAuthorization
 
-SCHEMA = """
-
-CREATE TABLE IF NOT EXISTS payment_traces (
-    payment_id TEXT PRIMARY KEY,
-    resource_url TEXT NOT NULL,
-    network TEXT NOT NULL,
-    asset TEXT NOT NULL,
-    payer TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    amount_units INTEGER NOT NULL CHECK (amount_units > 0),
-    nonce TEXT NOT NULL,
-    valid_after INTEGER NOT NULL,
-    valid_before INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (
-        status IN (
-            'SIGNED',
-            'SUBMITTED',
-            'PENDING',
-            'SETTLED',
-            'CANCELLED'
-        )
-    ),
-    transaction_hash TEXT UNIQUE,
-    reported_amount_units INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (network, asset, payer, nonce)
-);
-CREATE TABLE IF NOT EXISTS payment_execution_guard (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    payment_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-);
-"""
-
 
 class PaymentTraceError(RuntimeError):
     """Raised when a payment trace operation is invalid."""
+
+
+if TYPE_CHECKING:
+    from buyer.services.payment_reconciliation import RpcCall
 
 
 @dataclass(frozen=True)
@@ -89,7 +60,7 @@ class PaymentTraceStore:
         )
 
         with self._connection() as connection:
-            connection.executescript(SCHEMA)
+            initialize_payment_schema(connection)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -100,7 +71,9 @@ class PaymentTraceStore:
 
         try:
             connection.row_factory = sqlite3.Row
+
             connection.execute("PRAGMA synchronous = FULL")
+            connection.execute("PRAGMA foreign_keys = ON")
 
             with connection:
                 yield connection
@@ -320,6 +293,116 @@ class PaymentTraceStore:
 
         except sqlite3.IntegrityError as exc:
             raise PaymentTraceError("Settlement transaction already recorded.") from exc
+
+        return self.get(payment_id)
+
+    def reconcile_expired(
+        self,
+        payment_id: str,
+        *,
+        rpc_call: "RpcCall",
+    ) -> PaymentTrace:
+        """Persist verified expiration evidence and close an authorization."""
+
+        from buyer.services.payment_reconciliation import (
+            verify_expired_authorization,
+        )
+
+        original = self.get(payment_id)
+
+        evidence = verify_expired_authorization(
+            trace=original,
+            rpc_call=rpc_call,
+        )
+
+        try:
+            with self._connection() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+
+                row = connection.execute(
+                    """
+                        SELECT *
+                        FROM payment_traces
+                        WHERE payment_id = ?
+                        """,
+                    (payment_id,),
+                ).fetchone()
+
+                if row is None:
+                    raise PaymentTraceError("Payment trace not found.")
+
+                current = PaymentTrace(**dict(row))
+
+                if current != original:
+                    raise PaymentTraceError("Payment changed during reconciliation.")
+
+                guard = connection.execute(
+                    """
+                        SELECT payment_id
+                        FROM payment_execution_guard
+                        WHERE id = 1
+                        """
+                ).fetchone()
+
+                if guard is not None:
+                    raise PaymentTraceError(
+                        "Active financial guard requires investigation."
+                    )
+
+                now = int(time.time())
+
+                connection.execute(
+                    """
+                        INSERT INTO payment_reconciliations (
+                            payment_id,
+                            network,
+                            asset,
+                            payer,
+                            nonce,
+                            block_number,
+                            block_hash,
+                            block_timestamp,
+                            authorization_valid_before,
+                            authorization_used,
+                            reconciled_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                    (
+                        evidence.payment_id,
+                        evidence.network,
+                        evidence.asset,
+                        evidence.payer,
+                        evidence.nonce,
+                        evidence.block_number,
+                        evidence.block_hash,
+                        evidence.block_timestamp,
+                        evidence.authorization_valid_before,
+                        int(evidence.authorization_used),
+                        now,
+                    ),
+                )
+
+                cursor = connection.execute(
+                    """
+                        UPDATE payment_traces
+                        SET status = 'EXPIRED',
+                            updated_at = ?
+                        WHERE payment_id = ?
+                        AND status IN ('PENDING', 'SUBMITTED')
+                        AND transaction_hash IS NULL
+                        AND reported_amount_units IS NULL
+                        """,
+                    (now, payment_id),
+                )
+
+                if cursor.rowcount != 1:
+                    raise PaymentTraceError("Invalid expiration state transition.")
+
+        except sqlite3.IntegrityError as exc:
+            raise PaymentTraceError(
+                "Invalid or duplicate reconciliation evidence."
+            ) from exc
 
         return self.get(payment_id)
 

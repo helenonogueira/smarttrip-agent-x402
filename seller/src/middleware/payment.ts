@@ -1,16 +1,16 @@
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 
-import { HTTPFacilitatorClient } from "@x402/core/server";
-
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 
 import { getX402Config } from "../config/x402.js";
 import { providerOffers } from "../data/offers.js";
 
+import { DiagnosticFacilitatorClient } from "./facilitator-diagnostics.js";
+
 export function createPaymentMiddleware() {
   const config = getX402Config();
 
-  const facilitator = new HTTPFacilitatorClient({
+  const facilitator = new DiagnosticFacilitatorClient({
     url: config.X402_FACILITATOR_URL,
   });
 
