@@ -1,6 +1,5 @@
 """Essential tests for on-chain payment reconciliation."""
 
-
 from dataclasses import replace
 from typing import TypedDict
 from unittest.mock import Mock
