@@ -10,6 +10,9 @@ Projeto individual da Fellowship AI/R — Agentic Payments, trilha de Viagens.
 
 ## Por que SmartTrip?
 
+<img width="1892" height="894" alt="tela agente de viagens" src="https://github.com/user-attachments/assets/8f8da33c-c27b-4dce-8f22-1fb67195f763" />
+
+
 Um roteiro pode parecer perfeito até que uma sessão esteja indisponível ou o deslocamento torne impossível chegar a tempo. Consultar todas as fontes também tem custo. O SmartTrip combina planejamento com IA e aquisição seletiva de informações por micropagamentos: o agente decide **o que consultar**, enquanto o backend decide **se pode pagar**.
 
 O Seller comercializa informações turísticas; o Buyer utiliza Strands Agents e Amazon Bedrock para avaliar ofertas e elaborar recomendações. O usuário autoriza previamente um teto de gastos e acompanha o consumo no dashboard autenticado.
@@ -26,7 +29,10 @@ O Seller comercializa informações turísticas; o Buyer utiliza Strands Agents 
 
 **Resultado observado:** tarefa concluída, roteiro apresentado, consumo e reservas pendentes iguais a zero.
 
-<!-- Inserir screenshot real: ![Roteiro gratuito](docs/evidence/34-07-smarttrip-free-recommendation.png) -->
+<img width="792" height="731" alt="- 34-07-smarttrip-free-recommendation png" src="https://github.com/user-attachments/assets/542cd53a-153d-442a-a500-2625214611d5" />
+
+
+
 
 ### 2. Quando informação adicional faz diferença
 
@@ -36,7 +42,7 @@ O Seller comercializa informações turísticas; o Buyer utiliza Strands Agents 
 
 O agente pode consultar bilheteria (0,03 USDC) e mobilidade (0,02 USDC), ou selecionar outras ofertas conforme a necessidade. Na avaliação com Bedrock real e pagamentos simulados, a consulta de mobilidade permitiu descartar a sessão das 14h30 e recomendar a das 16h, por R$ 360 para quatro pessoas. Na integração local, o facilitador reportou liquidações bem-sucedidas de agenda e mobilidade; a associação dos hashes a cada tarefa ainda precisa ser conferida.
 
-<!-- Inserir screenshot real: ![Controle financeiro](docs/evidence/34-13-smarttrip-paid-financial-control.png) -->
+<img width="880" height="838" alt="34-14-smarttrip-paid-recommendation" src="https://github.com/user-attachments/assets/afeac6e9-09a9-47b5-92ab-8c620b3a7699" />
 
 ### 3. O agente não pode gastar além do autorizado
 
