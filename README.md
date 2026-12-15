@@ -1,330 +1,305 @@
+# ✈️ SmartTrip Agent
 
-# SmartTrip Agent
+**Planeje viagens com inteligência artificial. Pague somente pelas informações necessárias, dentro do limite que você autoriza.**
 
-Assistente inteligente de planejamento de viagens com
-pagamentos autônomos utilizando x402 v2, Base Sepolia
-e Amazon Web Services (AWS).
+![Python](https://img.shields.io/badge/Python-3.12-blue) ![Node](https://img.shields.io/badge/Node.js-24-green) ![React](https://img.shields.io/badge/React-TypeScript-blue) ![x402](https://img.shields.io/badge/x402-v2-purple) ![Network](https://img.shields.io/badge/Base-Sepolia-blue) ![Tests](https://img.shields.io/badge/Buyer-1133%20tests-brightgreen) ![Coverage](https://img.shields.io/badge/Coverage-92.22%25-brightgreen)
 
-## Status do projeto
+Projeto individual da Fellowship AI/R — Agentic Payments, trilha de Viagens.
 
-Em desenvolvimento — configuração inicial do ambiente.
+[Experimente localmente](#execução-local) · [Cenários](#cenários-de-utilização) · [Arquitetura](docs/architecture.md) · [Segurança](docs/security.md)
 
-## 1. Sobre o projeto
+## Por que SmartTrip?
 
-O SmartTrip Agent é um projeto desenvolvido para o
-desafio individual de Agentic Payments da Fellowship
-AI/R, na trilha de Viagens.
+Um roteiro pode parecer perfeito até que uma sessão esteja indisponível ou o deslocamento torne impossível chegar a tempo. Consultar todas as fontes também tem custo. O SmartTrip combina planejamento com IA e aquisição seletiva de informações por micropagamentos: o agente decide **o que consultar**, enquanto o backend decide **se pode pagar**.
 
-A aplicação utiliza inteligência artificial para
-planejar roteiros turísticos considerando preferências,
-orçamento, disponibilidade de atrações e tempo de
-deslocamento.
+O Seller comercializa informações turísticas; o Buyer utiliza Strands Agents e Amazon Bedrock para avaliar ofertas e elaborar recomendações. O usuário autoriza previamente um teto de gastos e acompanha o consumo no dashboard autenticado.
 
-O agente avalia quando informações gratuitas são
-suficientes e quando vale a pena adquirir informações
-complementares por meio de micropagamentos.
+> Demonstração funcional local com serviços AWS integrados. Dados turísticos fictícios; pagamentos em USDC de teste na Base Sepolia, sem valor monetário real. Não há reserva ou compra real de ingressos.
 
-Os dados turísticos são fictícios. Os pagamentos
-serão realizados com USDC de teste na Base Sepolia.
+## Cenários de utilização
 
-## 2. Problema de negócio
+### 1. Explore Salvador sem pagar por consultas
 
-Planejar uma viagem envolve decisões que dependem de
-informações como:
+**Pedido:** Planeje um dia no Pelourinho e no Mercado Modelo para quatro pessoas, priorizando atrações gratuitas.
 
-- Preços de atrações.
-- Horários de funcionamento.
-- Disponibilidade de ingressos.
-- Quantidade de viajantes.
-- Tempo de deslocamento.
-- Orçamento disponível.
+**Limite:** 0,00 USDC.
 
-Informações desatualizadas ou incompletas podem gerar
-roteiros inviáveis, gastos desnecessários e perda de tempo.
+**Resultado observado:** tarefa concluída, roteiro apresentado, consumo e reservas pendentes iguais a zero.
 
-## 3. Solução proposta
+<!-- Inserir screenshot real: ![Roteiro gratuito](docs/evidence/34-07-smarttrip-free-recommendation.png) -->
 
-O SmartTrip Agent utiliza um agente de inteligência
-artificial capaz de comparar fornecedores de informações,
-avaliar a utilidade de uma consulta paga e adquirir
-somente os dados necessários para responder ao usuário.
+### 2. Quando informação adicional faz diferença
 
-A aplicação será dividida em dois componentes principais:
+**Pedido:** Planeje um passeio de barco em Salvador para quatro pessoas em 20/12/2026, saindo do Mercado Modelo às 14h, de carro, com R$ 400 para ingressos. Considere horários, disponibilidade e deslocamento.
 
-- Seller: API responsável pela comercialização de
-  informações turísticas utilizando x402.
-- Buyer: agente responsável por avaliar, adquirir e
-  utilizar essas informações.
+**Limite:** 0,05 USDC.
 
-O orçamento de consultas será configurado antes da
-execução de cada tarefa e controlado exclusivamente
-pelo backend.
+O agente pode consultar bilheteria (0,03 USDC) e mobilidade (0,02 USDC), ou selecionar outras ofertas conforme a necessidade. Na avaliação com Bedrock real e pagamentos simulados, a consulta de mobilidade permitiu descartar a sessão das 14h30 e recomendar a das 16h, por R$ 360 para quatro pessoas. Na integração local, o facilitador reportou liquidações bem-sucedidas de agenda e mobilidade; a associação dos hashes a cada tarefa ainda precisa ser conferida.
 
-## 4. Tecnologias
+<!-- Inserir screenshot real: ![Controle financeiro](docs/evidence/34-13-smarttrip-paid-financial-control.png) -->
 
-| Componente | Tecnologia |
+### 3. O agente não pode gastar além do autorizado
+
+Repita o pedido anterior com limite de 0,03 USDC. Se a bilheteria consumir todo o limite, a consulta de mobilidade deve ser bloqueada antes da assinatura. Outra combinação possível é agenda + mobilidade. A escolha é dinâmica; o teto é determinístico.
+
+A avaliação simulada confirmou o respeito ao limite. Os logs da integração local também registraram requisições HTTP 402 sem assinatura posterior no trecho apresentado, mas não comprovam isoladamente o motivo do bloqueio nem o consumo por tarefa.
+
+<!-- Inserir screenshot real: ![Proteção financeira](docs/evidence/34-18-smarttrip-insufficient-budget-control.png) -->
+
+## Arquitetura em execução local
+
+```mermaid
+flowchart LR
+    U[Usuário] --> F[React + Vite]
+    F <-->|Login| C[Amazon Cognito]
+    F -->|Access token| A[Buyer API FastAPI]
+    A --> G[Strands Agent]
+    G --> B[Amazon Bedrock]
+    G --> P[Serviço de pagamento]
+    P --> D[(SQLite local)]
+    P --> K[AWS KMS]
+    P --> S[Seller Express x402]
+    S --> X[Facilitador x402]
+    X --> N[Base Sepolia]
+```
+
+| Camada | Tecnologia |
 |---|---|
-| Frontend | React, TypeScript e Vite |
-| Seller | Node.js, TypeScript e Express |
-| Buyer | Python e Strands Agents |
-| Inteligência artificial | Amazon Bedrock |
-| Runtime | Amazon Bedrock AgentCore |
-| Autenticação | Amazon Cognito |
-| Banco de dados | Amazon DynamoDB |
-| Carteira digital | AWS KMS |
-| Protocolo de pagamento | x402 v2 |
-| Blockchain | Base Sepolia |
-| Moeda | USDC de teste |
-| Infraestrutura | AWS CDK |
-| Versionamento | Git e GitHub |
-| Validação automatizada | GitHub Actions |
-
-## 5. Serviços disponíveis
-
-### Endpoints gratuitos planejados
-
-| Método | Endpoint | Finalidade |
-|---|---|---|
-| GET | /health | Verificar disponibilidade da API |
-| GET | /atracoes | Consultar atrações públicas |
-| GET | /ofertas | Consultar informações sobre os fornecedores |
-
-### Endpoints pagos
-
-| Método | Endpoint | Preço por consulta |
-|---|---|---|
-| GET | /agenda/cotacoes | 0,01 USDC |
-| GET | /bilheteria/cotacoes | 0,03 USDC |
-| GET | /mobilidade/tempo-de-trajeto | 0,02 USDC |
-
-A agenda fornece sessões e preços atualizados diariamente.
-
-A bilheteria fornece preços finais, horários e
-disponibilidade de vagas por sessão.
-
-O serviço de mobilidade fornece estimativas de
-deslocamento entre atrações.
-
-Todos os pagamentos da demonstração utilizarão
-USDC de teste na Base Sepolia.
-
-## 6. Controle de orçamento
-
-O orçamento padrão será de 0,05 USDC por tarefa.
-
-O usuário poderá configurar o teto antes da execução,
-por meio das opções avançadas da aplicação.
-
-Regras:
-
-- Orçamento zero desativa compras.
-- O agente não pode alterar o orçamento autorizado.
-- Mensagens do chat não podem aumentar o limite.
-- O backend valida cada pagamento antes da assinatura.
-- Reservas pendentes reduzem o saldo disponível.
-- Gastos confirmados serão registrados.
-- Compras duplicadas devem ser evitadas.
-
-Os preços dos passeios serão apresentados em BRL.
-Os custos das consultas serão apresentados em USDC.
-
-## 7. Segurança
-
-A solução utilizará:
-
-- Amazon Cognito com cadastro somente por convite.
-- Validação de tokens de acesso no backend.
-- AWS KMS para custódia da chave de assinatura.
-- Permissões IAM de privilégio mínimo.
-- Validação de rede, ativo, destinatário e valor.
-- Controle de orçamento independente do modelo de IA.
-- Registro e auditoria das operações financeiras.
-
-As rotas do seller serão acessíveis a clientes x402
-sem autenticação Cognito.
-
-Nenhuma chave privada será armazenada no código,
-em arquivos de configuração, prompts ou logs.
-
-## 8. Estrutura do repositório
-
-    smarttrip-agent-x402/
-    ├── .github/
-    ├── .semgrep/
-    ├── buyer/
-    │   ├── agent/
-    │   ├── api/
-    │   ├── services/
-    │   ├── tests/
-    │   └── tools/
-    ├── seller/
-    │   ├── src/
-    │   └── tests/
-    ├── frontend/
-    ├── infra/
-    ├── scripts/
-    ├── tests/
-    ├── docs/
-    ├── AGENTS.md
-    ├── .env.example
-    └── README.md
-
-## 9. Pré-requisitos
-
-- Git
-- GitHub CLI
-- Node.js 24
-- Python 3.12
-- uv
-- Docker e Docker Compose
-- AWS CLI v2
-- AWS CDK v2
-- Conta AWS com permissões adequadas
-
-## 10. Configuração inicial
-
-Clone o repositório:
-
-    git clone https://github.com/helenonogueira/smarttrip-agent-x402.git
-
-    cd smarttrip-agent-x402
-
-Instale o Python utilizado pelo projeto:
-
-    uv python install 3.12
-
-Crie o ambiente virtual do buyer:
-
-    uv venv buyer/.venv --python 3.12
-
-No Windows PowerShell, ative o ambiente:
-
-    .\buyer\.venv\Scripts\Activate.ps1
-
-Crie a configuração local:
-
-    Copy-Item .env.example .env
-
-Os valores de exemplo deverão ser substituídos pelas
-configurações correspondentes ao ambiente utilizado.
-
-As instruções de instalação das dependências e execução
-dos serviços serão adicionadas durante a implementação.
-
-## 11. Cenários de validação
-
-### Compra útil
-
-Demonstrar que uma informação paga modifica o roteiro
-recomendado pelo agente.
-
-Alterar uma condição do pedido e demonstrar quando
-o fornecedor concorrente se torna mais adequado.
-
-### Teto insuficiente
-
-Executar o mesmo pedido com dois orçamentos:
-
-- 0,05 USDC.
-- 0,03 USDC.
-
-No segundo cenário, após uma consulta de 0,03 USDC,
-uma consulta adicional de 0,02 USDC deverá ser
-bloqueada antes da assinatura.
-
-### Dados gratuitos suficientes
-
-Demonstrar que o agente consegue responder corretamente
-sem realizar pagamentos, mesmo com orçamento disponível.
-
-### Acesso não autorizado
-
-Demonstrar que uma requisição sem token de acesso
-retorna HTTP 401, sem criar tarefas ou iniciar pagamentos.
-
-Repetir o pedido com uma conta convidada e autenticada.
-
-## 12. Indicador de negócio (KPI)
-
-Percentual de roteiros que atendem às preferências
-do viajante dentro do orçamento e dos horários
-disponíveis.
-
-A avaliação comparará uma estratégia inicial com a
-solução proposta utilizando os mesmos casos simulados.
-
-Os gastos com consultas serão apresentados separadamente.
-
-Resultados: pendentes de implementação e avaliação.
-
-## 13. Viabilidade econômica
-
-Será realizada uma simulação de um endpoint na Base
-Mainnet, considerando dois volumes mensais de consultas.
-
-A análise incluirá:
-
-- Receita mensal.
-- Custos fixos e variáveis.
-- Custos do seller.
-- Custos do buyer.
-- Resultado financeiro.
-- Custo por consulta.
-- Preço de equilíbrio.
-
-A análise será exclusivamente teórica.
-
-## 14. Deploy na AWS
-
-A infraestrutura será definida utilizando AWS CDK.
-
-O deploy será realizado manualmente pelo terminal.
-
-Os workflows do GitHub serão utilizados exclusivamente
-para validação de código, testes, build e segurança.
-
-Nenhum workflow realizará deploy na AWS.
-
-Instruções de deploy e URL da aplicação: pendentes.
-
-## 15. Documentação
-
-- [Arquitetura](docs/architecture.md)
-- [Segurança](docs/security.md)
-- [Viabilidade econômica](docs/economics.md)
-- [Instruções para agentes](AGENTS.md)
-
-## 16. Roadmap
-
-- [x] Criação do repositório.
-- [x] Configuração inicial do ambiente.
-- [x] Estrutura de diretórios.
-- [ ] Configuração dos workflows.
-- [ ] Implementação do seller.
-- [ ] Configuração da carteira AWS KMS.
-- [ ] Primeira compra utilizando x402.
-- [ ] Controle de orçamento.
-- [ ] Implementação do buyer.
-- [ ] Frontend e autenticação.
-- [ ] Deploy manual na AWS.
-- [ ] Testes e evidências.
-- [ ] Avaliação do KPI.
-- [ ] Análise de viabilidade econômica.
-
-## 17. Referências
-
-- [x402](https://docs.x402.org/)
-- [Base](https://docs.base.org/)
-- [Circle Faucet](https://faucet.circle.com/)
-- [AWS KMS](https://aws.amazon.com/kms/)
-- [Amazon Bedrock](https://aws.amazon.com/bedrock/)
-- [Strands Agents](https://strandsagents.com/)
+| Interface | React, TypeScript, Vite, Amplify |
+| Buyer | Python 3.12, FastAPI, Strands Agents, Bedrock |
+| Seller | Node.js 24, TypeScript, Express |
+| Persistência local | SQLite |
+| Identidade e assinatura | Cognito, AWS KMS |
+| Pagamentos | x402 v2, USDC, Base Sepolia |
+| Infraestrutura e qualidade | AWS CDK, GitHub Actions, CodeQL, Semgrep |
+| Arquitetura AWS alvo (pendente) | AgentCore, DynamoDB, S3, CloudFront e hospedagem das APIs |
+
+## Catálogo de serviços
+
+| Método | Endpoint | Preço por consulta | Finalidade |
+|---|---|---:|---|
+| GET | `/health` | Gratuito | Saúde da API |
+| GET | `/atracoes` | Gratuito | Atrações públicas |
+| GET | `/ofertas` | Gratuito | Descoberta de fornecedores |
+| GET | `/agenda/cotacoes` | 0,01 USDC | Sessões e preços estimados |
+| GET | `/bilheteria/cotacoes` | 0,03 USDC | Preços e vagas simulados |
+| GET | `/mobilidade/tempo-de-trajeto` | 0,02 USDC | Estimativas de deslocamento |
+
+## Execução local
+
+### 1. Pré-requisitos
+
+Git, Node.js 24 com npm, Python 3.12, uv, AWS CLI v2 e conta AWS autorizada a utilizar Bedrock, Cognito e KMS. Docker e GitHub CLI são úteis para etapas de infraestrutura e colaboração, mas não são necessários para iniciar os três serviços locais. Os exemplos abaixo utilizam Windows PowerShell.
+
+### 2. Clonar e instalar
+
+```powershell
+git clone https://github.com/helenonogueira/smarttrip-agent-x402.git
+cd smarttrip-agent-x402
+uv python install 3.12
+cd buyer
+uv sync --locked --all-groups
+cd ../seller
+npm ci
+cd ../frontend
+npm ci
+cd ../infra
+npm ci
+cd ..
+Copy-Item .env.example .env
+Copy-Item frontend/.env.example frontend/.env.local
+```
+
+Não sobrescreva arquivos de configuração já existentes.
+
+### 3. Configurar AWS e autenticação
+
+Use um perfil AWS autorizado (substitua `heleno` pelo seu perfil). Para IAM Identity Center:
+
+```powershell
+aws configure sso
+aws sso login --profile heleno
+aws sts get-caller-identity --profile heleno
+```
+
+É necessário acesso ao modelo Bedrock configurado pelo projeto na região escolhida. Para pagamentos, utilize uma chave KMS assimétrica `ECC_SECG_P256K1`, `SIGN_VERIFY`, com permissões de leitura da chave pública e assinatura para o serviço local autorizado. O endereço Buyer é derivado da chave pública. A carteira deve possuir USDC de teste; utilize o [Circle Faucet](https://faucet.circle.com/) quando necessário. Configure também o endereço público do Seller. Não utilize fundos de mainnet.
+
+Caso não possua o User Pool e o cliente Cognito, revise e provisione a stack de autenticação manualmente, em uma conta autorizada (pode gerar custos AWS):
+
+```powershell
+cd infra
+npm run build
+npm test -- --runInBand
+npm run cdk -- synth
+# Somente se o ambiente ainda não estiver preparado:
+npm run cdk -- bootstrap --profile heleno
+npm run cdk -- diff smarttrip-auth --profile heleno --method template
+# Após revisar e aprovar as alterações:
+npm run cdk -- deploy smarttrip-auth --profile heleno --require-approval broadening
+cd ..
+```
+
+Anote os outputs `UserPoolId`, `UserPoolClientId` e `Region`. Crie um usuário convidado pelo console Cognito ou pelo comando abaixo, substituindo os valores:
+
+```powershell
+$email = 'usuario@example.com'
+aws cognito-idp admin-create-user --user-pool-id '<USER_POOL_ID>' --username $email --user-attributes "Name=email,Value=$email" Name=email_verified,Value=true --desired-delivery-mediums EMAIL --region us-east-1 --profile heleno
+```
+
+O usuário recebe uma senha temporária e deve alterá-la no primeiro login. O cadastro público permanece desabilitado.
+
+### 4. Configurar os ambientes
+
+Preencha o `.env` da raiz a partir do template. Principais variáveis:
+
+```dotenv
+AWS_REGION=us-east-1
+AWS_PROFILE=heleno
+BEDROCK_MODEL_ID=<modelo autorizado compatível com o projeto>
+COGNITO_USER_POOL_ID=<UserPoolId>
+COGNITO_CLIENT_ID=<UserPoolClientId>
+FRONTEND_URL=http://localhost:5173
+SELLER_BASE_URL=http://localhost:3001
+X402_VERSION=2
+X402_NETWORK=eip155:84532
+X402_FACILITATOR_URL=https://x402.org/facilitator
+BUYER_KMS_KEY_ID=<identificador ou alias da chave>
+SELLER_WALLET_ADDRESS=<endereço público do seller>
+```
+
+Preserve as demais configurações e preços definidos no `.env.example`. Confirme que o Seller carrega a configuração da raiz conforme sua implementação. Não inclua chaves privadas nem credenciais AWS em arquivos.
+
+Em `frontend/.env.local`:
+
+```dotenv
+VITE_AWS_REGION=us-east-1
+VITE_COGNITO_USER_POOL_ID=<UserPoolId>
+VITE_COGNITO_CLIENT_ID=<UserPoolClientId>
+VITE_BUYER_API_URL=http://localhost:8000
+```
+
+### 5. Iniciar os serviços
+
+Abra três terminais PowerShell, inicialmente na raiz do repositório.
+
+**Terminal 1 — Seller**
+
+```powershell
+cd seller
+npm run dev
+```
+
+**Terminal 2 — Buyer**
+
+```powershell
+.\buyer\.venv\Scripts\Activate.ps1
+$env:SMARTTRIP_DEVELOPMENT_MODE="1"
+$env:SMARTTRIP_AGENT_ENABLED="1"
+python -m uvicorn buyer.api.main:create_local_app --factory --host 127.0.0.1 --port 8000
+```
+
+**Terminal 3 — Frontend**
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Acesse http://localhost:5173, entre com a conta convidada, escolha o orçamento e envie um pedido. Seller: http://localhost:3001; Buyer: http://127.0.0.1:8000. O modo de desenvolvimento é exclusivamente local, não deve ser exposto à internet.
+
+### 6. Verificações rápidas
+
+```powershell
+Invoke-RestMethod http://localhost:3001/health
+Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod https://x402.org/facilitator/supported
+curl.exe -i http://127.0.0.1:8000/tasks
+```
+
+Com Cognito configurado, a última requisição deve retornar 401. O facilitador deve anunciar `exact`, versão 2, rede `eip155:84532`. Em caso de pagamento pendente, não repita automaticamente a tarefa: confira o estado e reconcilie a operação.
+
+## Segurança e controle financeiro
+
+O teto padrão é 0,05 USDC; as opções da interface são 0,00, 0,01, 0,03 e 0,05 USDC. O backend usa unidades inteiras (1 USDC = 1.000.000 unidades), reserva antes da assinatura e mantém valores incertos indisponíveis até reconciliação. O modelo não define a identidade, não altera o teto e não recebe a chave privada. Os valores de passeios em BRL são separados dos custos de consultas em USDC.
+
+O Cognito valida a identidade no login; a Buyer API valida assinatura JWT, emissor, expiração, cliente e tipo de token. O acesso às tarefas é vinculado ao `sub` autenticado. O Seller permanece público, mas seus recursos pagos exigem autorização x402 válida.
+
+## Qualidade e testes
+
+Resultados locais da etapa 6:
+
+| Componente | Resultado |
+|---|---|
+| Buyer | 1.133 testes aprovados; cobertura 92,22% (mínimo 90%) |
+| Infraestrutura | 3 testes aprovados; build e synth concluídos |
+| Frontend | ESLint e build aprovados; auditoria sem vulnerabilidades |
+| Pre-commit | 10/10 hooks aprovados |
+| Seller | 109 testes na referência anterior; nova execução pelo CI pendente |
+
+```powershell
+cd buyer
+uv run --no-sync ruff format --check .
+uv run --no-sync ruff check .
+uv run --no-sync mypy services api agent tools tests
+uv run --no-sync pytest --cov --cov-report=term-missing --cov-report=html -v -ra
+uv pip check
+uv run --no-sync pip-audit
+cd ../seller
+npm run format:check
+npm run lint
+npm run typecheck
+npm run build
+npm run test:coverage
+cd ../frontend
+npm run lint
+npm run build
+cd ../infra
+npm run build
+npm test -- --runInBand --verbose
+npm run cdk -- synth
+cd ..
+```
+
+O CI inclui validações de repositório, Buyer, Seller, frontend e infraestrutura, além de CodeQL e Semgrep. Os novos jobs ainda precisam executar no GitHub. O CI não faz deploy AWS. Há 18 vulnerabilidades moderadas nas dependências de desenvolvimento da infraestrutura (nenhuma de produção) e um aviso de tamanho do bundle Vite. Os resultados finais de Ruff e Mypy ainda precisam ser confirmados.
+
+## Organização
+
+```text
+smarttrip-agent-x402/
+├── .github/       # CI e segurança
+├── .semgrep/      # Regras de análise
+├── buyer/         # API, agente, ferramentas, serviços e testes
+├── seller/        # API comercial x402 e testes
+├── frontend/      # Dashboard React
+├── infra/         # AWS CDK
+├── scripts/       # Avaliações e utilitários
+├── tests/         # Testes do projeto
+├── docs/          # Arquitetura, segurança e evidências
+├── AGENTS.md
+└── .env.example
+```
+
+## Status e próximos passos
+
+- [x] Seller, carteira KMS e controle financeiro.
+- [x] Buyer inteligente, avaliação simulada e frontend autenticado.
+- [x] Cognito provisionado e integração local executada.
+- [x] Liquidações reportadas pelo facilitador na integração local.
+- [ ] Consolidar hashes e orçamentos por tarefa, evidências de acesso negado e comparação de fornecedores.
+- [ ] Concluir CI/PR da etapa 6 e deploy definitivo (AgentCore, DynamoDB, hospedagem e HTTPS).
+- [ ] Consolidar KPI e análise econômica.
+
+O KPI proposto é o percentual de roteiros que atendem preferências, orçamento BRL e horários, comparando uma estratégia inicial e o agente nos mesmos casos simulados. Os custos de consultas devem ser medidos separadamente. A avaliação econômica será teórica, para um endpoint na Base Mainnet em dois volumes mensais, separando receita, custos fixos e variáveis de Buyer e Seller, resultado, custo unitário e preço de equilíbrio. Não há resultados consolidados publicados aqui.
+
+## Documentação e referências
+
+- [Arquitetura](docs/architecture.md) · [Segurança](docs/security.md) · [Instruções para agentes](AGENTS.md)
+- [x402](https://docs.x402.org/) · [Base](https://docs.base.org/) · [Circle Faucet](https://faucet.circle.com/)
+- [AWS KMS](https://aws.amazon.com/kms/) · [Amazon Bedrock](https://aws.amazon.com/bedrock/) · [Strands Agents](https://strandsagents.com/)
 - [Workshop Agentic Payments](https://github.com/gabrielmissio/Workshops-Agentic-Payments-2026-02)
 
-## 18. Autor
+## Autor
 
-Heleno Nogueira Ferreira Junior
-
-Projeto individual — Fellowship AI/R | Agentic Payments.
+**Heleno Nogueira Ferreira Junior** — Fellowship AI/R | Agentic Payments.
 
 [GitHub](https://github.com/helenonogueira)

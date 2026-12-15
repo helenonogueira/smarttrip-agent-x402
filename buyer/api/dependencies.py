@@ -1,71 +1,80 @@
-"""Shared dependencies for the SmartTrip Buyer API."""
+from fastapi import HTTPException, Request, status
 
-from typing import cast
-
-from fastapi import HTTPException, Request
-
+from buyer.api.auth import AuthenticationError, CognitoAuthenticator
 from buyer.services.agent_execution import AgentExecutionService
 from buyer.services.operational_repository import OperationalRepository
 
 
 def get_repository(request: Request) -> OperationalRepository:
-    """Return the operational repository configured for the API."""
+    repository = getattr(request.app.state, "repository", None)
 
-    repository = getattr(
-        request.app.state,
-        "repository",
-        None,
-    )
-
-    if repository is None:
+    if not isinstance(repository, OperationalRepository):
         raise HTTPException(
-            status_code=503,
-            detail="Operational storage is unavailable.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Repository unavailable",
         )
 
-    return cast(OperationalRepository, repository)
+    return repository
 
 
 def get_current_user(request: Request) -> str:
-    """Return the explicitly enabled local development identity."""
-
-    if not getattr(
+    authenticator = getattr(
         request.app.state,
-        "development_mode",
-        False,
+        "authenticator",
+        None,
+    )
+
+    authorization = request.headers.get("Authorization")
+
+    if authorization is not None:
+        scheme, _, token = authorization.partition(" ")
+
+        if (
+            scheme.lower() != "bearer"
+            or not token.strip()
+            or not isinstance(authenticator, CognitoAuthenticator)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication credentials",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        try:
+            return authenticator.authenticate(token.strip())
+        except AuthenticationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired access token",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+
+    if (
+        authenticator is None
+        and getattr(request.app.state, "development_mode", False)
+        and request.client is not None
+        and request.client.host in {"127.0.0.1", "::1"}
     ):
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required.",
-        )
+        return "local-development-user"
 
-    if request.client is None or request.client.host not in {
-        "127.0.0.1",
-        "::1",
-    }:
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required.",
-        )
-
-    return "local-development-user"
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
-def get_execution_service(
-    request: Request,
-) -> AgentExecutionService:
-    """Return the configured agent execution service."""
-
+def get_execution_service(request: Request) -> AgentExecutionService:
     service = getattr(
         request.app.state,
         "execution_service",
         None,
     )
 
-    if service is None:
+    if not isinstance(service, AgentExecutionService):
         raise HTTPException(
-            status_code=503,
-            detail="Agent execution is unavailable.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Execution service unavailable",
         )
 
-    return cast(AgentExecutionService, service)
+    return service

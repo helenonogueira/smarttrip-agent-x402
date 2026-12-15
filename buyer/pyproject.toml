@@ -18,6 +18,7 @@ dependencies = [
     "pydantic==2.14.4",
     "httpx==0.29.0",
     "strands-agents==1.69.0",
+    "pyjwt==2.15.1",
 ]
 
 [dependency-groups]

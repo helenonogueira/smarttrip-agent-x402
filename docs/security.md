@@ -1,4 +1,3 @@
-
 # Segurança — SmartTrip Agent
 
 ## 1. Objetivo
@@ -11,8 +10,7 @@ artificial adquira informações utilizando x402,
 sem comprometer a carteira, o orçamento autorizado
 ou os dados dos usuários.
 
-Status: arquitetura de segurança proposta.
-Os controles ainda serão implementados e testados.
+Status: controles locais implementados e parcialmente validados; requisitos de implantação AWS permanecem vigentes. As seções normativas abaixo preservam os requisitos originais. Consulte a seção 20 para o estado das evidências.
 
 ## 2. Princípios de segurança
 
@@ -28,7 +26,7 @@ Os controles ainda serão implementados e testados.
 
 ## 3. Autenticação
 
-A autenticação será realizada utilizando Amazon Cognito.
+A autenticação utiliza Amazon Cognito, com User Pool provisionado e login local validado. A Buyer API valida JWT RS256 via JWKS, emissor, expiração, cliente, tipo access e identidade sub. Não há escopos customizados definidos nesta etapa; a revogação habilitada no Cognito não implica verificação imediata de revogação pelo verificador JWT local. CORS permite a origem configurada do frontend, métodos GET/POST e cabeçalhos Authorization e Content-Type. O modo de desenvolvimento sem Cognito é restrito ao loopback e exige habilitação explícita; não deve ser usado em produção.
 
 Requisitos:
 
@@ -71,10 +69,9 @@ válido utilizando o protocolo x402.
 
 ## 5. Custódia da carteira
 
-A carteira do buyer será implementada utilizando
-uma chave assimétrica do AWS KMS.
+A carteira do buyer utiliza uma chave assimétrica do AWS KMS. A derivação do endereço público foi validada. O runner local usa o cliente KMS no mesmo processo do agente, mas o modelo não recebe acesso direto à assinatura. A separação IAM abaixo é requisito obrigatório para o deploy definitivo.
 
-Configuração proposta:
+Configuração validada localmente:
 
 - Key spec: ECC_SECG_P256K1.
 - Key usage: SIGN_VERIFY.
@@ -194,8 +191,7 @@ um identificador único.
 Tentativas de repetição deverão ser tratadas
 de maneira idempotente.
 
-O backend deverá utilizar operações condicionais
-ou transacionais no DynamoDB para impedir:
+O repositório local SQLite implementa controles transacionais. Na implantação definitiva, o backend deverá utilizar operações condicionais ou transacionais no DynamoDB para impedir:
 
 - Reservas duplicadas.
 - Gastos concorrentes acima do teto.
@@ -211,7 +207,7 @@ permanecer reservados até sua reconciliação.
 
 ## 10. Estados financeiros
 
-Estados inicialmente propostos:
+Estados conceituais previstos (os nomes não constituem contrato dos enums implementados):
 
 - RESERVED: valor reservado.
 - SIGNED: autorização assinada.
@@ -326,7 +322,7 @@ e as permissões disponíveis na conta AWS.
 
 ## 15. Segurança do código
 
-Ferramentas planejadas:
+Ferramentas previstas e utilizadas conforme o componente (cdk-nag ainda não confirmado):
 
 - Ruff.
 - Pytest.
@@ -410,8 +406,17 @@ Nenhuma evidência deverá expor credenciais.
 
 ## 20. Status
 
-Os controles descritos representam requisitos
-de implementação e critérios de validação.
+Os controles descritos representam requisitos de implementação e critérios de validação. Nenhum controle deverá ser considerado validado sem testes e evidências correspondentes.
 
-Nenhum controle deverá ser considerado validado
-sem testes e evidências correspondentes.
+### Evidências atuais
+
+- Buyer: 1.133 testes aprovados, cobertura global de 92,22%; autenticação e dependências da API com 95% cada.
+- Testes de autenticação incluem ausência de token, expiração, emissor, cliente, tipo, assinatura inválida e isolamento de leitura de tarefas e pagamentos. O teste de execução cruzada aceita também 503 sem runner, portanto não comprova isoladamente o bloqueio de execução com runner ativo.
+- Cognito: três testes CDK aprovados; cadastro por convite e login local realizados.
+- Avaliações com Bedrock real e pagamentos simulados respeitaram os limites, inclusive orçamento zero e tentativa de elevação pelo prompt. Houve ressalvas de qualidade textual; os valores financeiros do dashboard são autoritativos.
+- Integração local: cenário gratuito com consumo zero; logs do Seller registram cinco liquidações reportadas como bem-sucedidas pelo facilitador, sem hashes ou associação por tarefa no trecho conferido. HTTP 402 sem assinatura posterior não comprova sozinho bloqueio por orçamento.
+- Pre-commit: dez hooks aprovados. Auditorias locais do Buyer e frontend sem vulnerabilidades conhecidas; infraestrutura sem vulnerabilidades de produção, com 18 moderadas em dependências de desenvolvimento. Resultados finais de Ruff/Mypy e novos jobs GitHub ainda não confirmados.
+
+### Pendências de segurança e implantação
+
+Consolidar evidências de HTTP 401 na integração real, isolamento de execução entre usuários, orçamento e hashes por tarefa, permissões IAM de assinatura e observabilidade. Implantar persistência DynamoDB, HTTPS e separação de roles AgentCore/pagamento antes de considerar a arquitetura AWS definitiva validada. Não publicar credenciais, tokens ou autorizações assinadas nos screenshots. O endereço público e o hash não são chaves privadas, mas devem ser divulgados apenas quando necessários à demonstração.
