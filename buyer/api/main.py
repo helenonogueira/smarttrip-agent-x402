@@ -5,12 +5,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from buyer.agent.agent_runner import (
     AgentRunnerSettings,
     create_agent_runner,
 )
+from buyer.api.auth import CognitoAuthenticator, CognitoSettings
 from buyer.api.tasks import router as tasks_router
 from buyer.services.agent_execution import (
     AgentExecutionService,
@@ -33,6 +35,8 @@ def create_app(
     development_mode: bool = False,
     agent_runner: AgentRunner | None = None,
     agent_settings: AgentRunnerSettings | None = None,
+    cognito_settings: CognitoSettings | None = None,
+    frontend_url: str | None = None,
 ) -> FastAPI:
     """Create the SmartTrip Buyer API."""
 
@@ -47,7 +51,20 @@ def create_app(
         version="0.1.0",
     )
 
+    if frontend_url:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=[frontend_url.rstrip("/")],
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+
     application.state.development_mode = development_mode
+
+    application.state.authenticator = (
+        CognitoAuthenticator(cognito_settings) if cognito_settings is not None else None
+    )
 
     repository = (
         OperationalRepository(database_path) if database_path is not None else None
@@ -104,6 +121,22 @@ def create_local_app() -> FastAPI:
         override=False,
     )
 
+    user_pool_id = os.getenv("COGNITO_USER_POOL_ID", "").strip()
+    client_id = os.getenv("COGNITO_CLIENT_ID", "").strip()
+
+    if bool(user_pool_id) != bool(client_id):
+        raise RuntimeError("Incomplete Cognito configuration")
+
+    cognito_settings = (
+        CognitoSettings(
+            region=os.getenv("AWS_REGION", "us-east-1"),
+            user_pool_id=user_pool_id,
+            client_id=client_id,
+        )
+        if user_pool_id and client_id
+        else None
+    )
+
     database_path = root_dir / "buyer" / "data" / "operational.sqlite3"
 
     agent_settings = None
@@ -115,6 +148,11 @@ def create_local_app() -> FastAPI:
         database_path=database_path,
         development_mode=True,
         agent_settings=agent_settings,
+        cognito_settings=cognito_settings,
+        frontend_url=os.getenv(
+            "FRONTEND_URL",
+            "http://localhost:5173",
+        ),
     )
 
 
