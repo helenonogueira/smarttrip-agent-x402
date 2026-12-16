@@ -26,6 +26,19 @@ interface AppOptions {
 export function createApp(options: AppOptions = {}) {
   const app = express();
 
+  // Lambda Function URLs terminate TLS before forwarding requests.
+  // Use the public HTTPS scheme without trusting client-supplied headers.
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    app.use((req, _res, next) => {
+      Object.defineProperty(req, "protocol", {
+        value: "https",
+        configurable: true,
+      });
+
+      next();
+    });
+  }
+
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
   app.enable("strict routing");
