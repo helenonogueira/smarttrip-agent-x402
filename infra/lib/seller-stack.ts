@@ -32,7 +32,7 @@ export class SellerStack extends cdk.Stack {
       {
         type: 'String',
         description: 'Authorized frontend origin',
-        allowedPattern: 'https://[^\\s]+',
+        allowedPattern: '(https://[^\\s]+|http://localhost:5173)',
       },
     );
 
