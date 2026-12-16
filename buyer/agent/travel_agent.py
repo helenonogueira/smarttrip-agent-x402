@@ -5,8 +5,8 @@ from strands import Agent
 from strands.models import BedrockModel
 
 from buyer.agent.prompts import SYSTEM_PROMPT
-from buyer.services.operational_repository import OperationalRepository
-from buyer.services.operational_x402_client import OperationalX402HttpClient
+from buyer.services.consultation_protocol import ConsultationClient
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.task_models import TaskStatus
 from buyer.tools.travel_tools import create_travel_tools
 
@@ -40,8 +40,8 @@ def create_bedrock_model(
 def create_travel_agent(
     *,
     model: BedrockModel,
-    client: OperationalX402HttpClient,
-    repository: OperationalRepository,
+    client: ConsultationClient,
+    repository: OperationalRepositoryProtocol,
     seller_base_url: str,
     task_id: str,
     user_id: str,

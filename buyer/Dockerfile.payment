@@ -1,0 +1,21 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
+
+WORKDIR ${LAMBDA_TASK_ROOT}
+
+COPY pyproject.toml uv.lock /tmp/dependencies/
+
+RUN cd /tmp/dependencies && \
+    uv export --locked --no-dev --no-emit-project \
+        --format requirements-txt \
+        --output-file /tmp/requirements.txt && \
+    uv pip install \
+        --target "${LAMBDA_TASK_ROOT}" \
+        --require-hashes \
+        -r /tmp/requirements.txt
+
+COPY __init__.py ./buyer/__init__.py
+COPY services ./buyer/services
+
+CMD ["buyer.services.payment_service.handler"]

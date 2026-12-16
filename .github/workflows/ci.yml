@@ -121,6 +121,8 @@ jobs:
     name: Buyer Validation
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SMARTTRIP_DYNAMODB_LOCAL_TESTS: "1"
 
     defaults:
       run:
@@ -140,6 +142,41 @@ jobs:
 
       - name: Install locked dependencies
         run: uv sync --locked --all-groups
+
+      - name: Start DynamoDB Local
+        run: |
+          docker run -d \
+            --name smarttrip-dynamodb-local \
+            -p 127.0.0.1:8001:8000 \
+            amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86 \
+            -jar DynamoDBLocal.jar -inMemory -sharedDb
+
+      - name: Wait for DynamoDB Local
+        run: |
+          uv run --no-sync python - <<'PY'
+          import time
+
+          import boto3
+          from botocore.exceptions import BotoCoreError, ClientError
+
+          client = boto3.client(
+              "dynamodb",
+              endpoint_url="http://127.0.0.1:8001",
+              region_name="us-east-1",
+              aws_access_key_id="local",
+              aws_secret_access_key="local",
+          )
+
+          for attempt in range(30):
+              try:
+                  client.list_tables()
+                  print("DynamoDB Local is ready.")
+                  break
+              except (BotoCoreError, ClientError):
+                  time.sleep(2)
+          else:
+              raise RuntimeError("DynamoDB Local did not become ready.")
+          PY
 
       - name: Check formatting
         run: uv run --no-sync ruff format --check .
@@ -173,6 +210,9 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Stop DynamoDB Local
+        if: always()
+        run: docker rm -f smarttrip-dynamodb-local || true
 
   frontend-validation:
     name: Frontend Validation

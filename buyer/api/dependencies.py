@@ -2,13 +2,13 @@ from fastapi import HTTPException, Request, status
 
 from buyer.api.auth import AuthenticationError, CognitoAuthenticator
 from buyer.services.agent_execution import AgentExecutionService
-from buyer.services.operational_repository import OperationalRepository
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 
 
-def get_repository(request: Request) -> OperationalRepository:
+def get_repository(request: Request) -> OperationalRepositoryProtocol:
     repository = getattr(request.app.state, "repository", None)
 
-    if not isinstance(repository, OperationalRepository):
+    if not isinstance(repository, OperationalRepositoryProtocol):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Repository unavailable",

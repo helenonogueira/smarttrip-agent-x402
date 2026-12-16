@@ -1,0 +1,15 @@
+**
+!pyproject.toml
+!uv.lock
+!__init__.py
+!agent/
+!agent/**
+!services/
+!services/**
+!tools/
+!tools/**
+!Dockerfile.agentcore
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*

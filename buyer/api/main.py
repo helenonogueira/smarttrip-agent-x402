@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+import boto3
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,7 +19,17 @@ from buyer.services.agent_execution import (
     AgentExecutionService,
     AgentRunner,
 )
+from buyer.services.agentcore_client import (
+    AgentCoreClient,
+    AgentCoreSettings,
+)
+from buyer.services.dynamodb_operational_repository import (
+    DynamoDBOperationalRepository,
+)
 from buyer.services.operational_repository import OperationalRepository
+from buyer.services.repository_protocol import (
+    OperationalRepositoryProtocol,
+)
 
 
 class HealthResponse(BaseModel):
@@ -32,6 +43,7 @@ class HealthResponse(BaseModel):
 def create_app(
     *,
     database_path: Path | None = None,
+    repository: OperationalRepositoryProtocol | None = None,
     development_mode: bool = False,
     agent_runner: AgentRunner | None = None,
     agent_settings: AgentRunnerSettings | None = None,
@@ -66,9 +78,11 @@ def create_app(
         CognitoAuthenticator(cognito_settings) if cognito_settings is not None else None
     )
 
-    repository = (
-        OperationalRepository(database_path) if database_path is not None else None
-    )
+    if database_path is not None and repository is not None:
+        raise ValueError("Configure either SQLite or an operational repository.")
+
+    if database_path is not None:
+        repository = OperationalRepository(database_path)
 
     application.state.repository = repository
     application.state.execution_service = None
@@ -153,6 +167,70 @@ def create_local_app() -> FastAPI:
             "FRONTEND_URL",
             "http://localhost:5173",
         ),
+    )
+
+
+def create_aws_app() -> FastAPI:
+    """Create the production Buyer API using AWS operational storage."""
+
+    if os.getenv("SMARTTRIP_DEVELOPMENT_MODE") == "1":
+        raise RuntimeError("Development mode is forbidden in AWS.")
+
+    if os.getenv("AWS_PROFILE", "").strip():
+        raise RuntimeError("AWS deployment must use an IAM execution role.")
+
+    required = (
+        "COGNITO_USER_POOL_ID",
+        "COGNITO_CLIENT_ID",
+        "OPERATIONAL_TABLE",
+        "FRONTEND_URL",
+        "AGENT_RUNTIME_ARN",
+    )
+
+    configuration: dict[str, str] = {}
+
+    for name in required:
+        value = os.getenv(name, "").strip()
+
+        if not value or value.startswith("REPLACE_"):
+            raise RuntimeError(f"Missing or invalid configuration: {name}.")
+
+        configuration[name] = value
+
+    region = os.getenv("AWS_REGION", "us-east-1").strip()
+
+    if not region:
+        raise RuntimeError("AWS region is required.")
+
+    cognito_settings = CognitoSettings(
+        region=region,
+        user_pool_id=configuration["COGNITO_USER_POOL_ID"],
+        client_id=configuration["COGNITO_CLIENT_ID"],
+    )
+
+    client = boto3.client(
+        "dynamodb",
+        region_name=region,
+    )
+
+    repository = DynamoDBOperationalRepository(
+        client=client,
+        table_name=configuration["OPERATIONAL_TABLE"],
+    )
+
+    agent_runner = AgentCoreClient(
+        settings=AgentCoreSettings(
+            runtime_arn=configuration["AGENT_RUNTIME_ARN"],
+            region_name=region,
+        ),
+    )
+
+    return create_app(
+        repository=repository,
+        development_mode=False,
+        agent_runner=agent_runner,
+        cognito_settings=cognito_settings,
+        frontend_url=configuration["FRONTEND_URL"],
     )
 
 

@@ -9,12 +9,12 @@ from urllib.parse import urlencode
 
 from strands import tool
 
-from buyer.services.operational_repository import OperationalRepository
-from buyer.services.operational_x402_client import OperationalX402HttpClient
+from buyer.services.consultation_protocol import ConsultationClient
 from buyer.services.payment_validator import (
     SERVICE_PRICES,
     InsufficientBudgetError,
 )
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.task_models import TaskStatus
 from buyer.services.x402_client import (
     ConsultationResult,
@@ -112,8 +112,8 @@ def consultation_response(
 
 def create_travel_tools(
     *,
-    client: OperationalX402HttpClient,
-    repository: OperationalRepository,
+    client: ConsultationClient,
+    repository: OperationalRepositoryProtocol,
     seller_base_url: str,
     task_id: str,
     user_id: str,
