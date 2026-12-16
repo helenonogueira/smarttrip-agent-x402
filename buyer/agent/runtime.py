@@ -134,10 +134,7 @@ def invoke(
         }
 
     except Exception:
-        logger.warning(
-            "Runtime execution failed for task %s.",
-            request.task_id,
-        )
+        logger.warning("Runtime execution failed.")
 
         return {
             "status": "error",
