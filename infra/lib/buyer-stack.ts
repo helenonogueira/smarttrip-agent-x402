@@ -46,7 +46,7 @@ export class BuyerStack extends cdk.Stack {
       'FrontendUrl',
       {
         type: 'String',
-        allowedPattern: 'https://[^\\s]+',
+        allowedPattern: '(https://[^\\s]+|http://localhost:5173)',
       },
     );
 
