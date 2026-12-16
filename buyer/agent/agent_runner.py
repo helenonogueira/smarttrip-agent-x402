@@ -14,9 +14,9 @@ from buyer.agent.travel_agent import (
 from buyer.services.agent_execution import AgentRunner
 from buyer.services.kms_signer import KMSSigner
 from buyer.services.kms_wallet import KMSWallet
-from buyer.services.operational_repository import OperationalRepository
 from buyer.services.operational_x402_client import OperationalX402HttpClient
 from buyer.services.payment_validator import PaymentPolicy
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.task_models import Task, TaskStatus
 from buyer.services.x402_signer import KMSX402Signer
 
@@ -59,7 +59,7 @@ class AgentRunnerSettings:
 
 def create_agent_runner(
     *,
-    repository: OperationalRepository,
+    repository: OperationalRepositoryProtocol,
     settings: AgentRunnerSettings,
 ) -> AgentRunner:
     """Create a task-scoped runner using trusted runtime settings."""

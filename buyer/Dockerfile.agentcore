@@ -1,0 +1,31 @@
+FROM python:3.12-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
+
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY pyproject.toml uv.lock /tmp/dependencies/
+
+RUN cd /tmp/dependencies && \
+    uv export --locked --no-dev --no-emit-project \
+        --format requirements-txt \
+        --output-file /tmp/requirements.txt && \
+    uv pip install --system \
+        --require-hashes \
+        -r /tmp/requirements.txt
+
+COPY __init__.py ./buyer/__init__.py
+COPY agent ./buyer/agent
+COPY services ./buyer/services
+COPY tools ./buyer/tools
+
+RUN useradd --create-home --uid 10001 smarttrip
+
+USER smarttrip
+
+EXPOSE 8080
+
+CMD ["python", "-m", "uvicorn", "buyer.agent.runtime:app", "--host", "0.0.0.0", "--port", "8080"]

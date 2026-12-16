@@ -9,7 +9,6 @@ from x402.mechanisms.evm.exact.client import ExactEvmScheme
 from x402.mechanisms.evm.signer import ClientEvmSigner
 from x402.schemas.payments import PaymentPayload
 
-from buyer.services.operational_repository import OperationalRepository
 from buyer.services.payment_diagnostics import log_payment_failure
 from buyer.services.payment_payload_validator import (
     validate_payment_payload,
@@ -19,6 +18,7 @@ from buyer.services.payment_validator import (
     PaymentPolicy,
     validate_payment_requirements,
 )
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.signing_policy import GuardedPaymentSigner
 from buyer.services.task_models import TaskStatus
 from buyer.services.x402_client import (
@@ -40,7 +40,7 @@ class OperationalX402HttpClient(X402HttpClient):
         *,
         policy: PaymentPolicy,
         signer: ClientEvmSigner,
-        repository: OperationalRepository,
+        repository: OperationalRepositoryProtocol,
         task_id: str,
         user_id: str,
         transport: httpx.BaseTransport | None = None,

@@ -4,10 +4,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from logging import getLogger
 
-from buyer.services.operational_repository import OperationalRepository
 from buyer.services.payment_trace import PaymentTrace
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.reservation_models import FinancialExecutionBlockedError
 from buyer.services.task_models import Task, TaskStateError, TaskStatus
+from buyer.services.x402_client import UnresolvedPaymentError
 
 logger = getLogger(__name__)
 
@@ -29,7 +30,7 @@ class AgentExecutionService:
     def __init__(
         self,
         *,
-        repository: OperationalRepository,
+        repository: OperationalRepositoryProtocol,
         runner: AgentRunner,
     ) -> None:
         self._repository = repository
@@ -59,6 +60,18 @@ class AgentExecutionService:
 
             recommendation = response.strip()
 
+        except UnresolvedPaymentError:
+            logger.warning(
+                "Financial verification required for task %s.",
+                task_id,
+            )
+
+            current = self._finalize(
+                task_id=task_id,
+                user_id=user_id,
+                target=TaskStatus.BLOCKED,
+            )
+
         except Exception:
             logger.warning(
                 "Agent execution failed for task %s.",
@@ -77,6 +90,9 @@ class AgentExecutionService:
                 user_id=user_id,
                 target=TaskStatus.COMPLETED,
             )
+
+        if current.status is not TaskStatus.COMPLETED:
+            recommendation = None
 
         payments = self._repository.list_task_payments(
             task_id=task_id,

@@ -16,7 +16,7 @@ from buyer.api.schemas import (
     TaskResponse,
 )
 from buyer.services.agent_execution import AgentExecutionService
-from buyer.services.operational_repository import OperationalRepository
+from buyer.services.repository_protocol import OperationalRepositoryProtocol
 from buyer.services.task_models import Task, TaskStateError
 from buyer.services.task_repository import TaskNotFoundError
 
@@ -27,7 +27,7 @@ router = APIRouter(
 
 
 RepositoryDependency = Annotated[
-    OperationalRepository,
+    OperationalRepositoryProtocol,
     Depends(get_repository),
 ]
 

@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!uv.lock
+!__init__.py
+!services/
+!services/**
+!Dockerfile.payment
+
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
